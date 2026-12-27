@@ -91,8 +91,8 @@ namespace WitchfireCoop {
             public static Cue Parse(string text,bool fromHost) {
                 if(string.IsNullOrEmpty(text) || text.Length>160) return null;
                 string[] fields=text.Split(',');
-                if(fields.Length!=21) return null;
-                Span<int> v=stackalloc int[21];
+                if(fields.Length!=22) return null;
+                Span<int> v=stackalloc int[22];
                 for(int i=0;i<v.Length;i++)
                     if(!int.TryParse(fields[i],System.Globalization.NumberStyles.None,
                         System.Globalization.CultureInfo.InvariantCulture,out v[i])) return null;
@@ -107,9 +107,13 @@ namespace WitchfireCoop {
                 for(int i=12;i<19;i++)
                     if(v[i]>1048575 || (!fromHost && v[i]!=0) || (v[i] & ~v[4])!=0) return null;
                 // Local visible weapon and host-confirmed guest weapon.
-                // 0 is transitioning, 1 is Medium, 2 Light and 3 Heavy.
+                // 0 is transitioning, 1 is Medium, 2 Light, 3 Heavy, 4 Medium Shotgun, 5 Heavy Auto Rifle.
                 // Neither field carries an item to grant or ammunition.
-                if(v[19]>3 || v[20]>3 || (!fromHost && v[20]!=0)) return null;
+                if(v[19]>5 || v[20]>5 || (!fromHost && v[20]!=0)) return null;
+                // Seven Arcana rows, four bits per row. The guest reports
+                // selections. The host only echoes confirmed local effects.
+                // No gameplay values, tags or asset names come from the peer.
+                if(v[21]>0x0fffffff) return null;
                 return new Cue(v[0],text);
             }
         }
@@ -212,15 +216,15 @@ namespace WitchfireCoop {
         // Advertise only the bounded equipment choice, before either game
         // starts. A zero status is an uninitialized guest, not an empty slot.
         internal void AnnounceLoadout(int secondary) {
-            if(host || local.Phase!=0 || local.Self!=0 || secondary is <0 or >2)
+            if(host || local.Phase!=0 || local.Self!=0 || secondary is <0 or >4)
                 throw new InvalidOperationException("Unexpected weapon announcement.");
             local=new State(0,0,secondary+1,0);
         }
         internal static int? JoiningLoadout(State s) {
             if(s.Phase<1 || (s.Phase==1 && s.Self==0)) return null;
             // A fast guest may already be advertising the loaded character.
-            if(s.Phase==2 && (s.Self>>24) is >=0 and <=2) return s.Self>>24;
-            if(s.Phase!=1 || s.Self is <1 or >3 || s.Other!=0 || s.Seed!=0)
+            if(s.Phase==2 && (s.Self>>24) is >=0 and <=4) return s.Self>>24;
+            if(s.Phase!=1 || s.Self is <1 or >5 || s.Other!=0 || s.Seed!=0)
                 throw new InvalidDataException("Invalid guest equipment.");
             return s.Self-1;
         }

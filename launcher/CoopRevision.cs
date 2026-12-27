@@ -28,7 +28,7 @@ internal sealed class CoopRevision {
         if(Directory.Exists(candidate) || File.Exists(candidate)) throw new IOException("Visit already staged.");
     }
 
-    internal string ConfirmEquipment(string returned,bool host,bool home,string receipt) {
+    internal string ConfirmEquipment(string returned,bool host,bool home,string receipt,string item=null,int visiting=0) {
         CheckOriginal();
         int expected=Characters.Secondary(original);
         int actual=Characters.Secondary(returned);
@@ -37,10 +37,17 @@ internal sealed class CoopRevision {
             var s when s==visit+" 0!" => 0,
             var s when s==visit+" 1!" => 1,
             var s when s==visit+" 2!" => 2,
+            var s when s==visit+" 3!" => 3,
+            var s when s==visit+" 4!" => 4,
             _ => throw new InvalidDataException("No matching equipment confirmation.")
         };
         if(!home && expected!=live) throw new InvalidDataException("Weapon changed away from home.");
         if(live==actual) return returned;
+        if(host && home && live>0 && expected==0 && actual==0 && visiting!=live && item!=null) {
+            var proof=System.Text.RegularExpressions.Regex.Match(item,@"\A"+visit+" "+live+@",([1-9][0-9]{0,4})!\z");
+            if(proof.Success)
+                return Characters.ConfirmHomeWeapon(original,returned,live,int.Parse(proof.Groups[1].Value));
+        }
         if(!host || expected!=live || live==0 || actual!=0)
             throw new InvalidDataException("Saved equipment did not match your character. Previous character preserved.");
         return Characters.RestoreDeferred(original,returned,live);
@@ -98,11 +105,12 @@ internal sealed class CoopRevision {
         try {
             weapons=Characters.ReadyForVillage(folder) ? Characters.Secondary(folder) switch {
                 0=>"Starting hand cannon only.", 1=>"Starting hand cannon and Light.", 2=>"Starting hand cannon and Heavy.",
+                3=>"Starter and Medium Shotgun.", 4=>"Starter and Heavy Auto Rifle.",
                 _=>"Check your loadout in B."
             } : "Check your loadout in B.";
         } catch(InvalidDataException) { weapons="Check your loadout in B."; }
         return $"Your level {Ranks.Read(folder).Level} co-op character has {fire} Witchfire, {gold} gold and {count} successful Village return{(count==1?"":"s")}."+
-            (islands>0 ? $" Island returns {islands}." : "")+" "+weapons;
+            (islands>0 ? $" Island returns {islands}." : "")+" "+weapons+Characters.ProjectSummary(folder);
     }
 
     // Navigation charts are permanent adventure items. Accept only the
@@ -226,7 +234,11 @@ internal sealed class CoopRevision {
         }
         if(Characters.Id(candidate)!=identity || Guard.Hash(Slot(candidate))!=hash)
             throw new IOException("Unverified return.");
-        if(fromField) Characters.VerifyFieldItems(original,candidate);
+        Characters.VerifyUnlocks(original,candidate);
+        if(fromField) {
+            Characters.VerifyFieldItems(original,candidate);
+            Characters.VerifyProjects(original,candidate);
+        }
         candidateHash=hash;
     }
 

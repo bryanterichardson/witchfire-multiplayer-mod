@@ -35,13 +35,13 @@ public static class CampaignLinkTests {
     static void Start(NativeLink a,NativeLink b,int seed,int route=0) {
         Wait(()=>a.Peer.Phase==1 && b.Peer.Phase==1);
         Check(JoiningLoadout(a.Peer)==null,"uninitialized equipment");
-        int second=seed%3;
+        int second=seed%5;
         b.AnnounceLoadout(second);
         Wait(()=>JoiningLoadout(a.Peer)==second);
         Check(JoiningLoadout(new State(2,seed,second<<24,0))==second,"late equipment");
         try { b.AnnounceLoadout(0); throw new Exception("duplicate equipment"); }
         catch(InvalidOperationException) { }
-        try { JoiningLoadout(new State(1,0,4)); throw new Exception("unknown equipment"); }
+        try { JoiningLoadout(new State(1,0,6)); throw new Exception("unknown equipment"); }
         catch(InvalidDataException) { }
         Check(b.Peer.Other==route,"host route does not match agreed world");
         Check(a.LatestCue==null && b.LatestCue==null && a.LatestPassage==null &&
@@ -63,7 +63,7 @@ public static class CampaignLinkTests {
             try {a.Regroup(Transition.Defeated);} catch(InvalidOperationException){refused=true;}
             Check(refused,"early wipe");
             Start(a,b,800);
-            a.PublishCue("1,1,20,900,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
+            a.PublishCue("1,1,20,900,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0");
             a.Report(Guid.NewGuid(),1,Passage.Step.Offer);
             Wait(()=>b.LatestCue!=null && b.LatestPassage!=null);
             var stale=x.LastCue;

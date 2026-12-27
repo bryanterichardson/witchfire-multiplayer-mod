@@ -59,36 +59,38 @@ try{
     Wait-Exchange {$a.Peer.Phase -eq 4 -and $b.Peer.Phase -eq 4}
     if($server.Available -or $guest.Available -or $a.Received -ne 5 -or $b.Received -ne 5 -or
         $a.Peer.Self -ne 257 -or $b.Peer.Self -ne 256){throw 'Unexpected traffic or character identity'}
-    $a.PublishCue('21,1,3599,900,1048575,1,1,30,0,0,0,0,524288,262144,131072,65536,32768,16384,8192,3,2')
-    $b.PublishCue('32,3,20,1799,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,2,0')
+    $a.PublishCue('21,1,3599,900,1048575,1,1,30,0,0,0,0,524288,262144,131072,65536,32768,16384,8192,5,4,17')
+    $b.PublishCue('32,3,20,1799,0,1,0,0,1,1,0,0,0,0,0,0,0,0,0,2,0,268435455')
     Wait-Exchange {$a.LatestCue.Serial -eq 32 -and $b.LatestCue.Serial -eq 21}
-    if(!$a.LatestCue.Value.EndsWith(',2,0') -or !$b.LatestCue.Value.EndsWith(',3,2')){throw 'Equipment fields lost'}
-    $b.PublishCue('43,3,20,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,2,2')
-    $b.PublishCue('44,3,20,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,4,0')
-    $a.PublishCue('29,1,3599,900,1,1,1,20,0,0,0,0,0,0,0,0,0,0,0,3,4')
-    $b.PublishCue('33,3,20,1799,0,1,1,100,0,1,0,0,0,0,0,0,0,0,0,0,0')
-    $b.PublishCue('34,3,3600,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0')
-    $a.PublishCue('23,1,3599,900,1,1,1,20,0,0,0,1,0,0,0,0,0,0,0,0,0')
-    $b.PublishCue('39,3,20,1799,0,1,0,0,0,2,2048,0,0,0,0,0,0,0,0,0,0')
-    $b.PublishCue('40,3,20,1799,0,1,0,0,0,2,1,65536,0,0,0,0,0,0,0,0,0')
-    $b.PublishCue('41,3,20,1799,0,1,0,0,0,2,1,0,1,0,0,0,0,0,0,0,0')
-    $a.PublishCue('24,1,3599,900,1,1,1,20,0,0,0,0,2,0,0,0,0,0,0,0,0')
-    $a.PublishCue('25,1,3599,900,1048576,1,1,20,0,0,0,0,0,0,0,0,0,0,0,0,0')
-    $a.PublishCue('26,1,3599,900,1,1,1,20,0,0,0,0')
-    $a.PublishCue('19,1,3599,900,1,1,1,20,0,0,0,0,0,0,0,0,0,0,0,0,0')
+    if(!$a.LatestCue.Value.EndsWith(',2,0,268435455') -or !$b.LatestCue.Value.EndsWith(',5,4,17')){throw 'Equipment fields lost'}
+    $b.PublishCue('45,3,20,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,2,0,268435456')
+    $a.PublishCue('46,1,3599,900,1,1,1,20,0,0,0,0,0,0,0,0,0,0,0,3,2,-1')
+    $b.PublishCue('43,3,20,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,2,2,0')
+    $b.PublishCue('44,3,20,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,6,0,0')
+    $a.PublishCue('29,1,3599,900,1,1,1,20,0,0,0,0,0,0,0,0,0,0,0,3,6,0')
+    $b.PublishCue('33,3,20,1799,0,1,1,100,0,1,0,0,0,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('34,3,3600,1799,0,1,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0')
+    $a.PublishCue('23,1,3599,900,1,1,1,20,0,0,0,1,0,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('39,3,20,1799,0,1,0,0,0,2,2048,0,0,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('40,3,20,1799,0,1,0,0,0,2,1,65536,0,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('41,3,20,1799,0,1,0,0,0,2,1,0,1,0,0,0,0,0,0,0,0,0')
+    $a.PublishCue('24,1,3599,900,1,1,1,20,0,0,0,0,2,0,0,0,0,0,0,0,0,0')
+    $a.PublishCue('25,1,3599,900,1048576,1,1,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0')
+    $a.PublishCue('26,1,3599,900,1,1,1,20,0,0,0,0,0')
+    $a.PublishCue('19,1,3599,900,1,1,1,20,0,0,0,0,0,0,0,0,0,0,0,0,0,0')
     Start-Sleep -Milliseconds 200
     if($a.LatestCue.Serial -ne 32 -or $b.LatestCue.Serial -ne 21 -or $guest.Available -or $server.Available){
         throw 'Accepted invalid, forged or old state, or leaked a cue into gameplay'
     }
-    $b.PublishCue('35,3,20,1799,0,1,0,0,0,2,2047,65535,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('35,3,20,1799,0,1,0,0,0,2,2047,65535,0,0,0,0,0,0,0,0,0,0')
     Wait-Exchange {$a.LatestCue.Serial -eq 35}
-    'PASS selected weapon, host-only acknowledgement, separate shot and rescue messages, role restrictions, ordering, key release and gameplay isolation'
+    'PASS bounded Arcana rows, selected weapon, host-only acknowledgement, separate shot and rescue messages, role restrictions, ordering, key release and gameplay isolation'
     'PASS local session handshake, UDP owner, closed travel gate, reciprocal status, independent datagrams up to 4096 bytes, unexpected sender rejected'
     Wait-Exchange {$a.CuesStalled -and $b.CuesStalled}
-    $a.PublishCue('22,1,3599,900,1,1,1,30,0,0,0,0,1,0,0,0,0,0,0,0,0')
+    $a.PublishCue('22,1,3599,900,1,1,1,30,0,0,0,0,1,0,0,0,0,0,0,0,0,0')
     Wait-Exchange {!$a.CuesStalled -and $b.LatestCue.Serial -eq 22}
     if(!$b.CuesStalled){throw 'Repeated acknowledgments counted as new progress'}
-    $b.PublishCue('36,3,20,1799,0,1,0,0,0,2,2047,0,0,0,0,0,0,0,0,0,0')
+    $b.PublishCue('36,3,20,1799,0,1,0,0,0,2,2047,0,0,0,0,0,0,0,0,0,0,0')
     Wait-Exchange {!$b.CuesStalled -and $a.LatestCue.Serial -eq 36}
     'PASS stale command stream detected even with active session pulses. Both directions acknowledged fresh samples.'
     $vote=[guid]::NewGuid()

@@ -1,4 +1,5 @@
 -- Run with Lua 5.4 from the repository root. No engine or player files.
+package.loaded.NativeEquipment=dofile("src/NativeEquipment.lua")
 local Home=dofile("src/NativeHome.lua")
 function FName(s) return s end
 do
@@ -6,7 +7,9 @@ do
     local cur,cards=Home.parseCards(token.." 1,3,8,0 210!",token)
     assert(cur==1 and cards[2]==8 and cards.gear[1]==2 and cards.gear[2]==1)
     assert(not pcall(Home.parseCards,token.." 1,3,8,0 210!",string.rep("a",32)))
-    for _,line in ipairs({"1,1,1,0 012!","1,1,1,0 310!","2,1,0,1 000!","1,1,2,3 00!","1,1,-1,2 011!"}) do
+    local _,pair=Home.parseCards(token.." 1,3,8,0 340!",token)
+    assert(pair.gear[1]==3 and pair.gear[2]==4)
+    for _,line in ipairs({"1,1,1,0 012!","1,1,1,0 510!","2,1,0,1 000!","1,1,2,3 00!","1,1,-1,2 011!"}) do
         assert(not pcall(Home.parseCards,token.." "..line,token))
     end
 end

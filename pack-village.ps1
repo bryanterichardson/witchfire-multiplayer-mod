@@ -1,6 +1,7 @@
 #requires -Version 7.6
 # Developer-only build. No SDK, installer, account data or user saves in the ZIP.
-param([switch]$VerifyOnly,[switch]$Rehearsal)
+param([switch]$VerifyOnly,[switch]$Rehearsal,[switch]$ScriptChecks)
+if($ScriptChecks -and !$Rehearsal){throw 'Script checks require an isolated rehearsal'}
 if($Rehearsal -and !$VerifyOnly){throw 'Rehearsals are local verification only'}
 $ErrorActionPreference='Stop'
 $root=$PSScriptRoot
@@ -86,6 +87,11 @@ if($Rehearsal){
     $guard::Direct("$root\tests\WalkFight.lua")
     $guard::Direct("$root\tests\RescueRun.lua")
     [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\RescueRun.lua"))
+    if($ScriptChecks){
+        $guard::Direct("$root\tests\MockRun.ps1")
+        $mocks=& "$root\tests\MockRun.ps1"
+        [IO.File]::AppendAllText($path,[Environment]::NewLine+$mocks+[Environment]::NewLine)
+    }
     $guard::Direct("$root\tests\ReturnRun.lua")
     [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\ReturnRun.lua"))
     $guard::Direct("$root\tests\GearRun.lua")

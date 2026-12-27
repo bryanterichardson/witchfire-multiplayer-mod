@@ -1,4 +1,5 @@
 -- The guest may first draw the second gun minutes after loading.
+package.loaded.NativeEquipment=dofile("src/NativeEquipment.lua")
 local Audio=dofile("src/NativeAudio.lua")
 local function yes() return true end
 local function no() return false end
@@ -33,7 +34,7 @@ local function weapon(kind)
     -- Weapon descriptors can replicate before any usable cue exists.
     g.WeaponSoundData={SoundData={{}},Sounds={},GetFullName=typeName}
     function g:GetOwner() return b end
-    function g:GetClass() return {GetFName=function() return {ToString=function() return "BP_HandCannon_"..kind.."_C" end} end} end
+    function g:GetClass() return {GetFName=function() return {ToString=function() return "BP_"..(kind:find("_") and kind or "HandCannon_"..kind).."_C" end} end} end
     function g:OnSoundDataLoadedCallback()
         local list=self.WeaponSoundData.Sounds
         function list:ForEach(f) f(1,{get=function() return self[1] end}) end
@@ -46,26 +47,26 @@ local a=weapon("Medium")
 b.current=a
 check(pc,1)
 check(pc,3)
-for i,kind in ipairs({"Light","Heavy"}) do
+for i,kind in ipairs({"Light","Heavy","Shotgun_Medium","AutoRifle_Heavy"}) do
     b.current=weapon(kind)
     b.current.IsIdle=no
     check(pc,10*i)
     assert(#names==i)
     b.current.IsIdle=yes
     check(pc,10*i+2)
-    assert(b.current:IsSoundDataLoaded() and names[i+1]=="HandCannon."..kind)
+    assert(b.current:IsSoundDataLoaded() and names[i+1]==(kind:find("_") and kind:gsub("_",".") or "HandCannon."..kind))
 end
 local partial=weapon("Heavy")
 partial.WeaponSoundData.Sounds[1]={}
 b.current=partial
 check(pc,72)
-assert(#names==3 and not partial:IsSoundDataLoaded())
+assert(#names==5 and not partial:IsSoundDataLoaded())
 local foreign=weapon("Light")
 foreign.MyPawn=object()
 b.current=foreign
 check(pc,76)
-assert(#names==3)
+assert(#names==5)
 b.current=a
 check(pc,80)
-assert(pc.reset==1 and #names==3 and names[1]=="HandCannon.Medium")
+assert(pc.reset==1 and #names==5 and names[1]=="HandCannon.Medium")
 print("PASS descriptor-only and late draw audio, existing cues, foreign owner and one listener reset")

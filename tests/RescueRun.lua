@@ -376,6 +376,54 @@ local function chosenRows(m,pc)
         end
     end
 end
+-- Optional disposable picker drill. Weight two already available
+-- passives across the guest's local pool, including other categories.
+-- Leave enough variety for both native sets. Never create a credit,
+-- reveal an option or change the sets after the game rolls them.
+local focused
+local function focusPool(m,pc)
+    if focused or role~="guest" or os.getenv("WITCHFIRE_TRIAL_POOL")~="1" then return end
+    if not valid(m) or not same(m.PlayerController,pc) or not same(m.CachedPlayer,pc.Pawn)
+        or not pc.Pawn:IsLocallyControlled() or pc.Pawn:HasAuthority() then return end
+    focused=true
+    assert(m:GetBoosterPickerSetsCount()==0 and m:GetAddRowItemCount()==0,"expected fresh picker")
+    local t=StaticFindObject("/Game/Gameplay/Inventory/Data/VariaBoosterItemsData.VariaBoosterItemsData")
+    local a,b="Booster.Varia.HEALTH_01","Booster.Varia.STAMINA_02"
+    local function weight(pool,label)
+        local seen={}
+        local n,changed=0,0
+        pool:ForEach(function(_,ref)
+            local h=ref:get()
+            if same(t,h.DataTable) then
+                seen[h.RowName:ToString()]=true
+                n=n+1
+            end
+        end)
+        if n>=10 and seen[a] and seen[b] then
+            local k=0
+            pool:ForEach(function(_,ref)
+                local h=ref:get()
+                if not valid(h.DataTable) then return end
+                local name=h.RowName:ToString()
+                if same(t,h.DataTable) and (name==a or name==b) then return end
+                k=k+1
+                if k%3~=0 then
+                    h.DataTable=t
+                    h.RowName=FName(k%3==1 and a or b)
+                    changed=changed+1
+                end
+            end)
+        end
+        local hits=0
+        pool:ForEach(function(_,ref)
+            local h=ref:get()
+            if same(t,h.DataTable) and (h.RowName:ToString()==a or h.RowName:ToString()==b) then hits=hits+1 end
+        end)
+        log("fixture passive pool "..label.." eligible="..n.." weighted="..changed.." observed="..hits)
+    end
+    weight(m.PersistentBoosters,"persistent")
+    weight(m.TransientBoosters,"transient")
+end
 local tick,home,first,second,previous,pressed,preference
 local function trial()
     if not playing or not marked("rehearsal") then return end
@@ -404,6 +452,7 @@ local function trial()
         end
     end
     local m=FindFirstOf("DimensionBoosterManager")
+    if dt<100 then focusPool(m,pc) end
     local w=pc:GetHUD().MenuMasterWidget.BoosterPickerScreenWidget
     local list=actors()
     local p=b:K2_GetActorLocation()
@@ -510,4 +559,79 @@ LoopInGameThreadWithDelay(200,function()
     if not ok then log("fixture choice error "..tostring(err)) end
     return false
 end)
+end
+-- Rehearsal only. Script two already-paid decisions, with two other
+-- visible but unchosen options. Use the real link, native data tables,
+-- actors and server ability system. No crystal or menu coverage here.
+do
+if os.getenv("WITCHFIRE_TRIAL_PASSIVES")=="1" then
+    local sync=require("NativeArcana").new(role,log)
+    local function ref(value) return {get=function() return value end} end
+    local function active(_,row,index) return row==20+index end
+    local function yes() return true end
+    local function no() return false end
+    local picker={
+        IsValid=yes,IsValidBoosterSetID=yes,IsBoosterSetPendingLoad=no,IsBoosterSetCorrupted=no,
+        IsBoosterEnabled=yes,IsBoosterRevealed=yes,IsBoosterActivated=active,
+        GetBoosterSetIDByBoosterPickerSetIndex=function(_,i) return 20+i end,
+        GetBoosterPickerSetsCount=function() return 2 end,
+        GetBoosterPickerRowCountWithActiveBoosters=function() return 2 end,
+    }
+    local function visit(_,cb)
+        local data=StaticFindObject("/Game/Gameplay/Inventory/Data/VariaBoosterItemsData.VariaBoosterItemsData")
+        assert(valid(data),"missing Arcana item table")
+        for i,name in ipairs({"HEALTH_01","STAMINA_02"}) do
+            cb(i,ref({DataTable=data,RowName=FName("Booster.Varia."..name)}))
+        end
+    end
+    picker.BoosterSetsMap={ForEach=function(_,cb)
+        for id=20,21 do cb(ref(id),ref({bBoosterPickerSet=true,Boosters={ForEach=visit}})) end
+    end}
+    local function sample(body,side,phase)
+        local base
+        body:GetDimensionAbilitySystemComponent().SpawnedAttributes:ForEach(function(_,entry)
+            local obj=entry:get()
+            if valid(obj) then
+                obj:GetClass():ForEachProperty(function(p)
+                    if p:GetFName():ToString()=="MaxBaseStamina" then base=obj.MaxBaseStamina end
+                end)
+            end
+        end)
+        log("passive test "..side.." "..phase.." health="..body:GetMaxHealth().." stamina="..base)
+    end
+    local before
+    local function drill()
+        if not playing or not marked("gear") or not valid(peer) then return end
+        local world=ue.GetWorld()
+        local pc=gs:GetPlayerController(world,0)
+        local dt=os.time()-playing
+        if dt<3 then return end
+        if not before then
+            before=true
+            sample(pc.Pawn,"own","before")
+            if role=="host" then sample(peer,"remote","before") end
+        end
+        if dt<7 then return end
+        local now=gs:GetRealTimeSeconds(world)
+        local packet=poll(now)
+        if packet then
+            picker.CachedPlayer,picker.PlayerController=pc.Pawn,pc
+            -- The server must hold back the second effect until credit 2.
+            sync(pc,peer,outgoing,packet,dt<13 and role=="host" and 1 or 2,now,picker)
+        end
+        if dt>=25 then
+            sample(pc.Pawn,"own","after")
+            if role=="host" then sample(peer,"remote","after") end
+            return true
+        end
+    end
+    local finished=false
+    LoopInGameThreadWithDelay(175,function()
+        if finished then return true end
+        local ok,done=pcall(drill)
+        if not ok then log("passive test error "..tostring(done)) end
+        finished=not ok or done==true
+        return finished
+    end)
+end
 end

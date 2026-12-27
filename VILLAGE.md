@@ -1,10 +1,10 @@
-# Witchfire co-op • v0.4.0 private equipment test
+# Witchfire co-op • v0.5.0 private progression test
 
 **Start here** • Both players extract the same ZIP into separate, empty local folders. Keep each folder outside Witchfire and cloud sync. Open Steam and leave Witchfire closed. Double-click **Play.cmd**. Do not install anything from the ZIP or unpack the loader under `downloads`.
 
 You need two Steam friends with separate accounts, their own copies of Witchfire on Steam build **24222647**, and 64-bit Windows. The launcher includes the [.NET runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) with their license files. This private build is unsigned. It needs no PowerShell install, policy changes or port forwarding. If an error names `Native.ps1`, check that you opened the new folder. Keep the exact message if Windows blocks the launcher.
 
-**Returning from v0.2.1 or v0.3.0?** Each of you can keep your own progress. Finish any recovery in your old folder and close the old launcher. In the new launcher, choose **I** before hosting, joining or using B. Drag your own old `Play.cmd` into the window or paste its folder path. Check the preview, then press **Y** to copy or Enter to cancel. Use **C** to check your selected character. Skip I to start fresh.
+**Returning from v0.2.1, v0.3.0 or v0.4.0?** Each of you can keep your own progress. Finish any recovery in your old folder and close the old launcher. In the new launcher, choose **I** before hosting, joining or using B. Drag your own old `Play.cmd` into the window or paste its folder path. Check the preview, then press **Y** to copy or Enter to cancel. Use **C** to check your selected character. Skip I to start fresh.
 
 This copies each occupied co-op slot's current save and keeps the active slot selected. Your old folder stays intact. Future progress stays in whichever folder you use. You cannot merge characters or overwrite a roster. If a new folder already has characters, keep it and extract another fresh copy. Never use your solo saves or your friend's folder.
 
@@ -16,17 +16,25 @@ This copies each occupied co-op slot's current save and keeps the active slot se
 
 ## Your weapons
 
-You can start with just the original hand cannon. This build does not give either player free gear. Once your character owns another supported hand cannon, put it in slot two. Keep the starter in slot one and the demonic slot empty.
+You can start with just the original hand cannon. This build does not give either player free gear. Once your character owns a supported second weapon, equip it in slot two. Keep the starter in slot one and the demonic slot empty.
 
 | Slot | Supported equipment |
 | --- | --- |
 | 1 | The starting Medium hand cannon |
-| 2 | Empty, common Light or common Heavy |
+| 2 | Empty or one common Light hand cannon, Heavy hand cannon, Medium Shotgun or Heavy Auto Rifle |
 | 3 | Empty |
 
 Use your usual weapon keys. The local tests used **2** and **1**. Let the draw finish before firing. The guest may briefly wait for the server on the first draw. Try a shot, a reload, melee and sights with each gun. Check that your teammate sees the switch.
 
 **C** shows the saved pair. If CHECK WEAPONS appears, check all three slots before starting the portal. **F4** at home previews each saved character’s second gun. To change your equipped pair before a session, use **B**, equip gear you own, close the inventory, then hold **F7**. Check the saved loadout. A discard or interrupted save keeps your previous choice. Try native inventory changes together only as a separate test. Close menus before the host starts the trip.
+
+## Personal research
+
+1. If the research station is available, each of you can start a different weapon project. Leave your second slots empty for this test. Close both menus before leaving.
+2. After returning, check your progress at the station. Claim your own completed project to unlock the weapon.
+3. Open your inventory. Equip the new weapon in slot two and keep the starter in slot one. Finish the next portal departure before quitting so the game can save your selection.
+
+Use **C** in the launcher to check saved research time, unlocked weapons and your equipped pair. If a change is missing, keep the launcher message and note what each player researched, claimed or equipped. Do not copy a teammate’s profile.
 
 ## Your first trip
 
@@ -44,8 +52,8 @@ Use your usual weapon keys. The local tests used **2** and **1**. Let the draw f
 - **Ascension** • When you have enough Witchfire, try different stat purchases at home. Complete your choices and close the menu before leaving. Depart together to save. Check the cost and the purchased stat on your next map. The automated test bought Flesh for the host and Mind for the guest. Using the menus together needs a human check.
 - **Island chart** • The host can collect it normally. If the guest gets there first, wait for **TAKE ISLAND CHART** and press **E**. Look for **ISLAND CHART SHARED** on both screens. The host can now select Island of the Damned. Stay on your current characters and depart to save the unlock.
 - **Notes** • As a guest, press **E** at the named prompt for the shooting range, workshop or sanctuary note. **NOTE SHARED** confirms both inventory copies. Check whether the text opens in your inventory. Only the shooting range pickup was exercised in both games. **TEAMMATE FOUND** only reports a pickup. It does not grant you the item. Other quest items, equipment, gold and recipes do not use this note-sharing rule.
-- **Kill rewards** are shared automatically. Each player gets the full confirmed amount. You collect your own loose ammo, gold and Arcana tokens. The host uses the usual interaction. The friend can press **E** within two metres of a labelled drop. One standard drop can refill both of your equipped hand cannons. Your partner still has to collect their copy.
-- **Red manifestations** • The host can absorb one normally. The friend can press **E** beside **ABSORB FOR BOTH**. Each can press **F6** when safe to choose their own ability. The guest menu can show an active ability without granting its effect. In one test, choosing More Stamina left the guest’s maximum unchanged. Treat Arcana, ammunition, tokens and story changes as temporary.
+- **Kill rewards** are shared automatically. Each player gets the full confirmed amount. You collect your own loose ammo, gold and Arcana tokens. The host uses the usual interaction. The friend can press **E** within two metres of a labelled drop. One standard drop can refill both of your equipped weapons. Your partner still has to collect their copy.
+- **Red manifestations** • The host can absorb one normally. The friend can press **E** beside **ABSORB FOR BOTH**. Each can press **F6** when safe to choose their own ability. The guest can test **Health Boost** and **More Stamina**. Check the maximum before and after choosing. Other abilities can still appear active without working in combat. Treat Arcana, ammunition, tokens and story changes as temporary.
 
 ## Combat and recovery
 
@@ -57,7 +65,7 @@ If **CONNECTION INTERRUPTED** appears, keep both games and launchers open. The g
 | --- | --- |
 | **Q** | Switch to the launcher to stop. Wait for loader removal and solo-file verification before starting Witchfire normally. At the menu enter Q to quit. |
 | **I** | Copy your own co-op characters into an empty launcher folder. Available before the first character is created. |
-| **C** | Compare version and client ID. Check your co-op character's level, weapons, currencies and expedition returns. |
+| **C** | Compare version and client ID. Check your co-op character's level, equipped weapons, research, currencies and expedition returns. |
 | **B** | Visit your co-op character at home alone. Stay in the Hermitorium. Hold F7 in the game to save and close or press and release F8 to discard. |
 | **R** | Recover after an interruption. Close Witchfire first and use the same launcher folder. On a mismatch, leave the installation and saves alone and keep the error message. |
 

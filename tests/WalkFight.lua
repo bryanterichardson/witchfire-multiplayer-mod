@@ -10,6 +10,7 @@ return function(role,dir,ue,log,watch)
         local x,y=b.X-a.X,b.Y-a.Y
         return {Yaw=math.deg(math.atan(y,x)),Pitch=math.deg(math.atan(b.Z+8-a.Z,math.sqrt(x*x+y*y))),Roll=0}
     end
+    local attempts={}
     local started,step,prior,march,focused,shots=false,0,{},0,nil,0
     local axis,stopped,last,turn,defend,began
     local heading=role=="guest" and -22 or -26
@@ -70,6 +71,13 @@ return function(role,dir,ue,log,watch)
                 local p=o:K2_GetActorLocation()
                 local d,hp,id=distance(p,eye),o:GetHealth(),name(o)
                 local los=d<limit and hp>0 and c:LineOfSightTo(o,eye,false)
+                -- Conserve the test magazines if a distant patrol remains
+                -- visible but no damage lands. A closer approach or a real
+                -- decrease in health makes that target eligible again.
+                local stalled=attempts[id]
+                if stalled and (hp<stalled.hp or d<stalled.distance-1000) then
+                    attempts[id],stalled=nil,nil
+                end
                 if d<11000 then
                     seen[id]=hp
                     if prior[id] and prior[id]~=hp then log("trial health "..id.." "..prior[id].." -> "..hp) end
@@ -77,7 +85,7 @@ return function(role,dir,ue,log,watch)
                 end
                 local priority=d
                 if id==focused then priority=watch and d-400 or -1 end
-                if los and priority<best then
+                if los and (not stalled or stalled.count<4) and priority<best then
                     selected,range,look,best=id,d,angle(eye,p),priority
                 end
             end
@@ -112,6 +120,11 @@ return function(role,dir,ue,log,watch)
         if selected and range<(watch and limit or 4800) and step%interval==(role=="guest" and 3 or (watch and 8 or 12)) then
             local gun=b:GetWeapon()
             if valid(gun) and gun:IsEquipped() and gun:IsIdle() and gun:GetCurrentAmmoInClip()>0 then
+                if watch and range>=4500 then
+                    local progress=attempts[selected] or {hp=seen[selected],distance=range,count=0}
+                    progress.count=progress.count+1
+                    attempts[selected]=progress
+                end
                 shots=shots+1
                 log("trial trigger "..shots.." "..selected.." distance="..math.floor(range))
             elseif watch and valid(gun) and gun:IsEquipped() and gun:IsIdle() and gun:GetAmmoToReload()>0 then

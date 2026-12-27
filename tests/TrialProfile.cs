@@ -24,12 +24,14 @@ internal static class TrialProfile {
             bool matching=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_MATCHING")=="1";
             var kind=(role=="Host" || matching)!=reverse ? "Heavy" : "Light";
             int id=kind=="Light" ? 5 : 6;
-            string row="HandCannon."+kind;
+            var study=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_GUNS")=="1";
+            string row=study ? (kind=="Heavy" ? "Shotgun.Medium" : "AutoRifle.Heavy") : "HandCannon."+kind;
+            string table=study ? (kind=="Heavy" ? "ShotgunsItemData" : "AutoRiflesItemData") : "HandCannonsItemData";
             string key=row+".Common";
             const string data="/Game/Gameplay/Inventory/Data/";
             bag["SaveLoadItemDataContainers"].AsArray().Add(new JsonObject{
                 ["slotId"]=id,["detailsId"]=id,["itemCount"]=1,["bStashed"]=false,
-                ["sourceHandle"]=data+"Weapons/HandCannonsItemData.HandCannonsItemData|"+key});
+                ["sourceHandle"]=data+"Weapons/"+table+"."+table+"|"+key});
             bag["SaveLoadWeaponDataDetails"].AsArray().Add(new JsonObject{
                 ["detailsId"]=id,["tierQuestId"]=-1,
                 ["sourceHandle"]=data+"ItemDetails/WeaponDataDetails.WeaponDataDetails|"+key});
@@ -69,12 +71,46 @@ internal static class TrialProfile {
         return file;
     }
 
+    // Use only selected revisions of a completed, two-player rehearsal.
+    // Never continue in the source folder or synthesize a project.
+    static void ReopenStudy(string work,string key,string target) {
+        string lab=Combine(work,"lab");
+        Guard.Direct(target);
+        if(Directory.Exists(target) || File.Exists(Combine(lab,"deployed.txt")))
+            throw new IOException("Active research rehearsal.");
+        foreach(string seat in new[]{"Host","Guest"}) {
+            string original=Characters.Get(Combine(work,"quick-"+key,seat),null,false)
+                ?? throw new IOException("Missing research trial.");
+            string selected=GetFileName(original);
+            string saved=Combine(lab,selected,seat,"Witchfire","Saved");
+            string receipt=Combine(lab,selected,"returned","party.owner");
+            string proof=Combine(saved,"research.result");
+            string character=Combine(saved,"SaveGames");
+            foreach(var file in new[]{receipt,proof,character}) Guard.Direct(file);
+            string name=seat=="Host" ? "Shotgun.Medium" : "AutoRifle.Heavy";
+            if(File.ReadAllText(receipt)!=selected || File.ReadAllText(proof)!=selected+" Research.Weapon."+name+",20,20!" ||
+                Characters.Id(character)!=Characters.Id(original) || !Characters.ProjectSummary(original).Contains((seat=="Host" ? "Medium Shotgun" : "Heavy Auto Rifle")+" (20 time units)"))
+                throw new IOException("Unverified completed research.");
+            string fileName=Combine(original,"Slot_0.json");
+            string hash=Guard.Hash(fileName);
+            string local=Combine(target,seat,selected);
+            Guard.Direct(local);
+            Directory.CreateDirectory(local);
+            File.Copy(fileName,Combine(local,"Slot_0.json"));
+            if(hash!=Guard.Hash(Combine(local,"Slot_0.json"))) throw new IOException("Research copy changed.");
+            File.WriteAllText(Combine(target,seat,"current.txt"),selected);
+        }
+    }
     internal static void ReopenLevel(string source,string target) {
         var parts=source.Split(',');
         if(parts.Length!=2 || !Guid.TryParseExact(parts[0],"N",out var build) ||
            !Guid.TryParseExact(parts[1],"N",out var visit)) throw new IOException("Invalid trial");
         string work=GetFullPath(Combine(Village.Root,"..","..","build-"+build.ToString("N"),"clean","work"));
         var key=visit.ToString("N");
+        if(Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_CLAIMS")=="1"){
+            ReopenStudy(work,key,target);
+            return;
+        }
         var lab=Combine(work,"lab");
         var path=Combine(lab,key);
         var receipt=Combine(path,"returned","party.owner");

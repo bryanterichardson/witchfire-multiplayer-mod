@@ -81,3 +81,98 @@ do
         end)
     end
 end
+-- Developer-only two-game rehearsal on fresh characters. The regular
+-- station and portal flow still runs. Use the game's own eligibility,
+-- project and claim functions. Never inject items or modify a save here.
+do
+if os.getenv("WITCHFIRE_TRIAL_RESEARCH")=="1" then
+    local checked,last
+    local function trial()
+        if checked or not playing or not marked("play") or marked("closing") then return end
+        local t=os.time()-playing
+        if t<2 or t==last then return end
+        last=t
+        local pc=gs:GetPlayerController(ue.GetWorld(),0)
+        local r=FindFirstOf("DimensionResearchSubsystem")
+        if not valid(r) or not valid(pc) or not same(r.CachedPlayerController,pc)
+            or not valid(pc.Pawn) or not pc.Pawn:IsLocallyControlled() then
+            if t>=5 then error("missing local researcher") end
+            return
+        end
+        local table=r.ResearchProjectsDataTable
+        local kind=role=="host" and "Shotgun.Medium" or "AutoRifle.Heavy"
+        local other=role=="guest" and "Shotgun.Medium" or "AutoRifle.Heavy"
+        local p={DataTable=table,RowName=FName("Research.Weapon."..kind)}
+        local q={DataTable=table,RowName=FName("Research.Weapon."..other)}
+        assert(not r:IsResearchInProgress(q) and not r:IsResearchClaimed(q) and not r:IsResearchCompleted(q),"foreign project")
+        local replay=os.getenv("WITCHFIRE_TRIAL_CLAIMS")=="1"
+        if hub and marked("journey") and not replay then
+            assert(#r.CurrentProjects==0 and not r:IsResearchHidden(p) and r:CanStartResearch(p,{}),"cannot start")
+            r:StartResearch(p)
+            assert(r:IsResearchInProgress(p) and #r.CurrentProjects==1 and not r:CanStartResearch(p,{}),"repeatable start")
+            log("study started "..kind.." required="..r:GetProjectRequiredTimeUnits(p))
+            checked=true
+        elseif replay and levelName=="Prologue" then
+            assert(r:IsResearchClaimed(p) and not r:CanClaimResearch(p,{}) and #r.CurrentProjects==0,"claim lost on second departure")
+            log("study retained "..kind.." claimed=true")
+            checked=true
+        elseif levelName=="Prologue" then
+            assert(#r.CurrentProjects==1,"missing expedition project")
+            local n=r:GetProjectCurrentTimeUnits(p)
+            if t<=4 or t==8 then
+                log("study field "..kind.." units="..n.." remaining="..r:GetProjectRemainingTimeUnits(p).." canProgress="..tostring(r:CanProgressResearch()))
+            end
+            if t>=8 then
+                checked=true
+                -- This test deliberately advances research time in the field.
+                -- A full natural time cycle still requires a separate check.
+                local remaining=r:GetProjectRemainingTimeUnits(p)
+                if remaining>0 and remaining<=20 and r:CanProgressResearch() then
+                    r:ProgressResearch(remaining,"Local study trial")
+                end
+                log("study progressed "..kind.." from="..n.." to="..r:GetProjectCurrentTimeUnits(p).." complete="..tostring(r:IsResearchCompleted(p)))
+            end
+        elseif hub and t>=7 then
+            checked=true
+            log("study regroup "..kind.." units="..r:GetProjectCurrentTimeUnits(p).." count="..#r.CurrentProjects.." complete="..tostring(r:IsResearchCompleted(p)))
+            if r:CanClaimResearch(p,{}) then
+                r:ClaimResearch(p)
+                local bag=pc.ItemStorage
+                local item=StaticFindObject("/Game/Gameplay/Inventory/Data/Weapons/"..(role=="host" and "ShotgunsItemData.ShotgunsItemData" or "AutoRiflesItemData.AutoRiflesItemData"))
+                local acquired=bag:HasItem({DataTable=item,RowName=FName(kind..".Common")},{},0)
+                log("study claim "..kind.." recorded="..tostring(r:IsResearchClaimed(p)).." duplicate="..tostring(r:CanClaimResearch(p,{})).." item="..tostring(acquired))
+                if replay then
+                    local info=table:FindRow("Research.Weapon."..kind)
+                    if info then
+                        local rewards=info.Rewards
+                        log("study definition "..kind.." items="..#rewards.RewardsItems.." keys="..#rewards.ProgressManagerRequests.." batch="..rewards.RewardItemBatchHandle.RowName:ToString())
+                    end
+                    -- Try the same widget action a player makes after a claim.
+                    -- Do not add an item, alter a price or change any unlock.
+                    local controllers=FindAllOf("DimensionInventoryWidgetController2") or {}
+                    local control
+                    for _,o in ipairs(controllers) do
+                        if valid(o) and same(o:GetOuter(),pc) then assert(not control) control=o end
+                    end
+                    local h={DataTable=item,RowName=FName(kind..".Common")}
+                    local inv=pc.Pawn:GetInventoryComponent()
+                    local tag={TagName=FName("Type.Item.Weapon")}
+                    if control and same(bag:GetOuter(),pc) and same(inv:GetItemStorage(),bag)
+                        and r:IsResearchClaimed(p) and not r:CanClaimResearch(p,{})
+                        and not valid(inv:GetSecondaryWeapon()) and bag:GetEquippedItemSlotID(tag,1)==-1
+                        and bag:IsItemHandleAllowedAtSlot(h,1) then
+                        control:EquipItemHandle(h,1)
+                        log("study equip "..kind.." stored="..tostring(bag:HasItem(h,{},0)).." slot="..bag:GetEquippedItemSlotID(tag,1).." live="..class(inv:GetSecondaryWeapon()))
+                    else log("study equip unavailable "..kind) end
+                end
+            end
+        end
+    end
+    LoopInGameThreadWithDelay(200,function()
+        if checked then return true end
+        local ok,msg=pcall(trial)
+        if not ok then log("study error "..tostring(msg)) checked=true end
+        return checked==true
+    end)
+end
+end

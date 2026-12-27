@@ -47,7 +47,7 @@ internal sealed class Homecoming {
         if(!File.Exists(path)) return null;
         try {
             using var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite);
-            if(f.Length is <34 or >128) return null;
+            if(f.Length<34 || f.Length>(name=="research.result" ? 2048 : 128)) return null;
             Span<byte> b=stackalloc byte[(int)f.Length];
             f.ReadExactly(b);
             return System.Text.Encoding.ASCII.GetString(b);
@@ -141,10 +141,12 @@ internal sealed class Homecoming {
     CoopRevision.Selection selection;
     internal CoopRevision.Selection Prepare() {
         if(!Home) throw new InvalidOperationException("No completed return.");
-        var returned=revision.ConfirmEquipment(Combine(saved,"SaveGames"),host,hub,Read("gear.result"));
+        var returned=revision.ConfirmEquipment(Combine(saved,"SaveGames"),host,hub,Read("gear.result"),
+            host && hub ? Read("home-weapon.result") : null,guestChoice);
+        if(!hub) returned=Characters.CarryResearch(personal,returned,token,Read("research.result"));
         if(host) Characters.VerifyPersonalGear(personal,returned,guestChoice);
         if(hub) {
-            if(!Characters.ReadyForParty(returned)) throw new IOException("Keep the starting hand cannon in slot one. Slot two supports a common Light or Heavy hand cannon. Leave the demonic slot empty.");
+            if(!Characters.ReadyForParty(returned)) throw new IOException("Keep the starting hand cannon in slot one. Slot two supports a common Light or Heavy hand cannon, Medium Shotgun or Heavy Auto Rifle. Leave the demonic slot empty.");
             if(purchase.HasValue) returned=revision.Purchased(returned,purchase.Value,openingFire,fire,cost,gnosis,progress);
             selection=revision.PrepareHome(returned,opening,openingFire,amount,fire,chart);
         } else if(outskirts) {

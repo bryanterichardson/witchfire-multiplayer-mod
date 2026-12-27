@@ -49,6 +49,7 @@ function FindAllOf(name) assert(name=="DimensionItemDrop") return {drop} end
 function FName(n) return n end
 local originalRequire=require
 function require(key)
+    if key=="NativeEquipment" then return dofile("src/NativeEquipment.lua") end
     if key=="NativeLoot" then return {describe=function() return 7,"ammo" end} end
     if key=="NativeManifest" then return {new=function() return {observe=yes,update=yes} end} end
     if key=="NativeExit" then return {gold=function() return 0 end} end

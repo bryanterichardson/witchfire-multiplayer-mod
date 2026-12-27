@@ -72,6 +72,25 @@ function Ranks.purchase(pc,before,paid)
     return "R"..table.concat(now,",")..","..math.floor(cost)..","..math.floor(gnosis)..","..math.floor(progress)
 end
 
+-- The guest's project list survives travel, but the subsystem can lose
+-- the local controller and hide every project. Repair just the missing
+-- link. Let the installed game decide costs, visibility and unlocks.
+function Ranks.bindResearch(pc,game)
+    if not valid(pc) or not valid(pc.Pawn) or pc.Pawn:HasAuthority() or
+        not pc.Pawn:IsLocallyControlled() or not same(pc.Pawn:GetController(),pc) or
+        not same(pc.AcknowledgedPawn,pc.Pawn) or not valid(pc.ItemStorage) or
+        not same(pc.ItemStorage:GetOuter(),pc) then return end
+    local inv=pc.Pawn:GetInventoryComponent()
+    if not valid(inv) or not same(inv:GetItemStorage(),pc.ItemStorage) then return end
+    local list=FindAllOf("DimensionResearchSubsystem") or {}
+    local r=list[1]
+    if #list~=1 or not valid(r) or not valid(game) or not same(r:GetOuter(),game)
+        or valid(r.CachedPlayerController) or not valid(r.ResearchProjectsDataTable)
+        or r.ResearchProjectsDataTable:GetFullName()~="DataTable /Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData" then return end
+    r.CachedPlayerController=pc
+    return same(r.CachedPlayerController,pc)
+end
+
 function Ranks.new(dir,token,log,marked)
     local equip=require("NativeEquipment").new(marked,log)
     local hostGear=require("NativeEquipment").host(marked,log)
@@ -96,9 +115,9 @@ function Ranks.new(dir,token,log,marked)
             local readyHost=hostGear(pc)
             if not equip(pc,b) or not readyHost then return false end
         end
-        if not host and (marked("secondary1") or marked("secondary2")) then
+        local _,want=require("NativeEquipment").selection(marked,"secondary")
+        if not host and want then
             local gun=require("NativeInventory").second(pc,log)
-            local want=marked("secondary1") and "BP_HandCannon_Light_C" or "BP_HandCannon_Heavy_C"
             if not valid(gun) or gun:GetClass():GetFName():ToString()~=want or gun:GetCurrentAmmo(false)<=0 or gun:GetCurrentAmmoInClip()<=0 then
                 gearWait=(gearWait or 0)+1
                 assert(gearWait<60,"no confirmed second weapon")
@@ -161,6 +180,14 @@ function Ranks.new(dir,token,log,marked)
         pass=pass+1
         if pass<6 then return false end
         for _,k in ipairs(keys) do assert(s[k]==expected[k],"incorrect player rank "..k) end
+        if not host then
+            local ok,bound=pcall(function()
+                local gs=require("UEHelpers").GetGameplayStatics()
+                return Ranks.bindResearch(pc,gs:GetGameInstance(pc))
+            end)
+            if not ok then log("research setup unavailable "..tostring(bound))
+            elseif bound then log("research guest controller restored") end
+        end
         log("ranks ready")
         return true
     end

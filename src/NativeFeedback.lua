@@ -2,6 +2,7 @@
 -- sound table. These local effects cannot create hits, fire a gun or spend ammo.
 local Feedback={}
 local function valid(o) return o and o:IsValid() end
+local ids=require("NativeEquipment").ids
 local variants={BP_HandCannon_Medium_C="Medium",BP_HandCannon_Light_C="Light",BP_HandCannon_Heavy_C="Heavy"}
 local function play(gs,body,event,log,gun)
     local kind=variants[gun:GetClass():GetFName():ToString()]
@@ -45,7 +46,8 @@ function Feedback.new(role,gs,log)
     local function update(pc,other,gun,out,packet,now)
         local b=pc.Pawn
         local g=b:GetWeapon()
-        if valid(g) and variants[g:GetClass():GetFName():ToString()] then
+        if valid(g) and ids[g:GetClass():GetFName():ToString()] then
+            local interval=ids[g:GetClass():GetFName():ToString()]==5 and 0.08 or 0.18
             local count=g:GetCurrentAmmoInClip()
             local busy=g:IsReloading()
             local total=g:GetCurrentAmmo(false)
@@ -53,7 +55,7 @@ function Feedback.new(role,gs,log)
                 -- Prediction can consume two rounds for one frame before
                 -- the authoritative count arrives. Play feedback only once.
                 if (count<oldCount or total<oldTotal) and count>=0 and total>=0 and not busy
-                    and (not reported or now-reported>0.18) then
+                    and (not reported or now-reported>interval) then
                     reported=now
                     local aim=pc:GetControlRotation()
                     out.shot=out.shot+1

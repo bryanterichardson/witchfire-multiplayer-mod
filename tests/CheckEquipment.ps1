@@ -5,7 +5,7 @@ param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$Build,
     [ValidatePattern('^[0-9a-f]{32}$')][string]$Prior,
     [switch]$LoadoutOnly,
     [ValidateSet('None','Host','Guest')][string]$Starter='None',[switch]$Matching,[switch]$Reverse,
-    [switch]$Distinct,[switch]$Combat)
+    [switch]$Distinct,[switch]$Combat,[switch]$NewGuns)
 $ErrorActionPreference='Stop'
 if(!('WitchfireCoop.Guard' -as [type])){Add-Type -Path "$PSScriptRoot\..\src\Guard.cs"}
 $guard=[WitchfireCoop.Guard]
@@ -19,6 +19,8 @@ function Read-Check([string]$File){
 if((Test-Path "$work\lab\deployed.txt") -or (Read-Check "$root\returned\party.owner") -cne $Session){
     throw 'Wait for cleanup'
 }
+$types=@{Medium='HandCannon.Medium';Light='HandCannon.Light';Heavy='HandCannon.Heavy';Shotgun='Shotgun.Medium';Rifle='AutoRifle.Heavy'}
+function Get-Actor([string]$option) { 'BP_'+$types[$option].Replace('.','_')+'_C' }
 function Get-Loadout([string]$folder,[string]$kind) {
     $value=Read-Check "$folder\Slot_0.json" | ConvertFrom-Json -AsHashtable -Depth 512 -DateKind String
     $bag=$value.Save.PlayerController.ItemStorage
@@ -30,20 +32,20 @@ function Get-Loadout([string]$folder,[string]$kind) {
     for($i=0;$i -lt $expected.Count;$i++){
         $match=@($bag.SaveLoadItemDataContainers | Where-Object slotId -eq $ids[$i])
         if($match.Count -ne 1 -or $match[0].bStashed -or
-            $match[0].sourceHandle -cnotlike "*|HandCannon.$($expected[$i]).Common"){
+            $match[0].sourceHandle -cnotlike "*|$($types[$expected[$i]]).Common"){
             throw "Wrong $kind loadout at $i"
         }
     }
     if($Distinct){
-        $guns=@($bag.SaveLoadItemDataContainers | Where-Object sourceHandle -clike '*|HandCannon.*')
+        $guns=@($bag.SaveLoadItemDataContainers | Where-Object sourceHandle -cmatch '\|(HandCannon|Shotgun|AutoRifle)\.')
         $research=$value.Save.Subsystems.Research.SaveLoadResearchedProjects
         $unlocks=$value.Save.GameInstance.ProgressManager.IntegerMaps['Progression.Category.Unlocked.Items'].map
-        $keys=@($unlocks.Keys | Where-Object {$_ -clike 'Type.Item.Weapon.HandCannon.*'})
-        if($keys.Count -ne $expected.Count -or ($kind -and $unlocks["Type.Item.Weapon.HandCannon.$kind"] -ne 1) -or
+        $keys=@($unlocks.Keys | Where-Object {$_ -cmatch '^Type\.Item\.Weapon\.(HandCannon|Shotgun|AutoRifle)\.'})
+        if($keys.Count -ne $expected.Count -or ($kind -and $unlocks["Type.Item.Weapon.$($types[$kind])"] -ne 1) -or
            $unlocks['Type.Item.Weapon.HandCannon.Medium'] -ne 1){throw "Weapon eligibility changed for $kind"}
-        $projects=@($research.Keys | Where-Object {$_ -clike 'Research.Weapon.HandCannon.*'})
+        $projects=@($research.Keys | Where-Object {$_ -cmatch '^Research\.Weapon\.(HandCannon|Shotgun|AutoRifle)\.'})
         if($guns.Count -ne $expected.Count -or $projects.Count -ne $expected.Count -or
-            ($kind -and $research["Research.Weapon.HandCannon.$kind"] -ne 1) -or
+            ($kind -and $research["Research.Weapon.$($types[$kind])"] -ne 1) -or
             $research['Research.Weapon.HandCannon.Medium'] -ne 1 -or $ids.Count -ne 3 -or $ids[2] -ne -1){
             throw "Expected only Medium and $kind with their own unlocks"
         }
@@ -55,7 +57,7 @@ function Confirm-Firing($lines,[string]$perspective,[string]$kind,[int]$index){
     $shotTotal=$null
     $reloaded=$false
     foreach($line in $lines){
-        if($line -notmatch " gear $perspective index=$index .* held=BP_HandCannon_$($kind)_C/(\d+)(?:\.0+)?/(\d+)(?:\.0+)?/(\d+)/(\d+)"){continue}
+        if($line -notmatch " gear $perspective index=$index .* held=$(Get-Actor $kind)/(\d+)(?:\.0+)?/(\d+)(?:\.0+)?/(\d+)/(\d+)"){continue}
         $clip=[int]$Matches[1]
         $total=[int]$Matches[2]
         if([int]$Matches[3] -le 0 -or [int]$Matches[4] -le 0 -or $clip -gt $total){continue}
@@ -82,8 +84,12 @@ foreach($role in 'Host','Guest'){
     if($Matching){$kind=if($Reverse){'Light'}else{'Heavy'}}
     $partner=if($role -eq 'Host'){'Guest'}else{'Host'}
     $other=if($Matching){$kind}elseif($Starter -eq $partner){''}elseif($kind -eq 'Heavy'){'Light'}else{'Heavy'}
+    if($NewGuns){
+        if($Starter -ne 'None' -or $Matching){throw 'Expected two different research weapons'}
+        $kind,$other=if($kind -eq 'Heavy'){'Shotgun','Rifle'}else{'Rifle','Shotgun'}
+    }
     if($role -eq $Starter){$kind=''}
-    $second=if(!$kind){0}elseif($kind -eq 'Light'){1}else{2}
+    $second=[array]::IndexOf(@('','Light','Heavy','Shotgun','Rifle'),$kind)
     if((Read-Check "$seat\gear.result") -cne "$Session $second!"){throw "Missing confirmed $role weapon"}
     if((Read-Check "$seat\gear.local") -cne $Session -or (Read-Check "$store\current.txt") -cne $Session){
         throw 'Wrong test or selection'
@@ -105,8 +111,8 @@ foreach($role in 'Host','Guest'){
     }
     if(!($lines -match "exit returning wins=")){throw "No return recorded in $role"}
     if($kind){
-        if(!($lines -match "gear own index=0 .*secondary=BP_HandCannon_$($kind)_C/[1-9]") -or
-           !($lines -match "gear own index=1 .*held=BP_HandCannon_$($kind)_C/[1-9]")){
+        if(!($lines -match "gear own index=0 .*secondary=$(Get-Actor $kind)/[1-9]") -or
+           !($lines -match "gear own index=1 .*held=$(Get-Actor $kind)/[1-9]")){
             throw "No usable $kind loadout in $role"
         }
     }elseif(!($lines -match 'gear own index=0 .*secondary=- held=BP_HandCannon_Medium_C/') -or
@@ -119,7 +125,7 @@ foreach($role in 'Host','Guest'){
     if($Distinct -and $role -eq 'Host' -and $other -and !$Matching){
         $peer=$other
         if(@($lines -match "equipment visiting $peer$").Count -ne 1 -or
-            @($lines -match "equipment retired Type\.Item\.Weapon\.HandCannon\.$peer$").Count -ne 1){
+            @($lines -match "equipment retired Type\.Item\.Weapon\.$([regex]::Escape($types[$peer]))$").Count -ne 1){
             throw "Visit permission for $peer did not open and close exactly once"
         }
     }
@@ -128,18 +134,18 @@ foreach($role in 'Host','Guest'){
         if(!$other -and ($models -notmatch 'BP_HandCannon_Medium_C ' -or $models -match 'BP_HandCannon_(Heavy|Light)_C ')){
             throw "Expected only the starter model on $partner"
         }
-        if($other -and $models -notmatch "BP_HandCannon_Medium_C .*BP_HandCannon_$($other)_C .*BP_HandCannon_Medium_C "){
+        if($other -and $models -notmatch "BP_HandCannon_Medium_C .*$(Get-Actor $other) .*BP_HandCannon_Medium_C "){
             throw "Missing partner draw or holster in $role"
         }
         if($role -eq 'Guest'){
-            $authority=if($kind -eq 'Heavy'){3}else{2}
+            $authority=$second+1
             # The starter and secondary may have different table sizes. Check
             # exact resolved counts at draw, then attribute shot and reload to
             # the server-confirmed selection, even if the sizes match.
             foreach($gun in $kind,'Medium'){
                 if(!$gun){continue}
                 $idCode=if($gun -eq 'Medium'){1}else{$authority}
-                $tables=@($lines -match " audio resolved weapon HandCannon\.$gun ")
+                $tables=@($lines -match " audio resolved weapon $([regex]::Escape($types[$gun])) ")
                 if($tables.Count -ne 1 -or $tables[0] -notmatch ' ([1-9]\d*)/\1 ready=true$'){
                     throw "Incomplete guest sound table for $gun"
                 }
@@ -165,7 +171,7 @@ foreach($role in 'Host','Guest'){
         }
         if($Combat -and $kind){
             $actions=($lines -match 'gear punch |gear melee returned |sights samples=') -join ' '
-            if($actions -notmatch "gear punch BP_HandCannon_$($kind)_C .*gear melee returned BP_HandCannon_$($kind)_C .*sights samples=\d+ invalid=0 min=([\d.]+) max=([\d.]+) released=([\d.]+)" -or
+            if($actions -notmatch "gear punch $(Get-Actor $kind) .*gear melee returned $(Get-Actor $kind) .*sights samples=\d+ invalid=0 min=([\d.]+) max=([\d.]+) released=([\d.]+)" -or
                 [double]$Matches[1] -le 0 -or [double]$Matches[2]-[double]$Matches[1] -gt 2 -or [double]$Matches[3] -le [double]$Matches[2]){
                 throw "No confirmed $role melee recovery and stable sights"
             }

@@ -22,13 +22,14 @@ internal sealed class RosterCopy {
         var starter=Combine(folder,"starter.json");
         foreach(var item in new[]{file,version,starter}) Guard.Direct(item);
         if(!File.Exists(file) || !File.Exists(version) || !File.Exists(starter) ||
-           new FileInfo(file).Length is not (135168 or 147968) ||
+           new FileInfo(file).Length is not (135168 or 147968 or 157184) ||
            new FileInfo(version).Length!=5 || new FileInfo(starter).Length!=3292 ||
            Guard.Hash(starter)!=BuildData.PresetHash)
-            throw new IOException("Choose the extracted v0.2.1 or v0.3.0 folder that contains Play.cmd.");
+            throw new IOException("Choose the extracted v0.2.1, v0.3.0 or v0.4.0 folder that contains Play.cmd.");
         string name=File.ReadAllText(version);
         if((name=="0.2.1" && Guard.Hash(file)=="48A1EDC9380D752F340464146A3AAAAF7196DA949D060FC17264CB38DDB97420") ||
-           (name=="0.3.0" && Guard.Hash(file)=="AC723923F054CB674A392637D379399A79BB80C5DEFC501B3D80E3E7CDBB8823"))
+           (name=="0.3.0" && Guard.Hash(file)=="AC723923F054CB674A392637D379399A79BB80C5DEFC501B3D80E3E7CDBB8823") ||
+           (name=="0.4.0" && Guard.Hash(file)=="CF33CC7253F59E3E52A9F62A9407055C24C613A8D61DB9EBFB07800116E0F0FD"))
             return name;
         throw new IOException("Unrecognized source build. Keep your original folder.");
     }

@@ -4,6 +4,64 @@ local Equipment={}
 local function valid(v) return v and v:IsValid() end
 local function same(a,b) return valid(a) and valid(b) and a:GetAddress()==b:GetAddress() end
 local function kind(g) return valid(g) and g:GetClass():GetFName():ToString() or "none" end
+-- Keep actor classes, table rows and identifiers paired. Local numeric
+-- signals never contain an Unreal asset path supplied by another PC.
+local supported={
+    Light={"HandCannon.Light","HandCannons","BP_HandCannon_Light_C"},
+    Heavy={"HandCannon.Heavy","HandCannons","BP_HandCannon_Heavy_C"},
+    Shotgun={"Shotgun.Medium","Shotguns","BP_Shotgun_Medium_C"},
+    Rifle={"AutoRifle.Heavy","AutoRifles","BP_AutoRifle_Heavy_C"}
+}
+local options={"Light","Heavy","Shotgun","Rifle"}
+local identifiers={BP_HandCannon_Medium_C=1}
+local classes={"BP_HandCannon_Medium_C"}
+local rows={BP_HandCannon_Medium_C="HandCannon.Medium"}
+local secondary={}
+for index,name in ipairs(options) do
+    local row,actor=supported[name][1],supported[name][3]
+    identifiers[actor],classes[index+1]=index+1,actor
+    rows[actor],secondary[actor]=row,index
+end
+-- One set of actor names drives ownership, draw confirmation, partner
+-- display, ammo, sound tables and shot notifications.
+Equipment.ids,Equipment.classes,Equipment.rows,Equipment.secondary=identifiers,classes,rows,secondary
+function Equipment.selection(marked,prefix)
+    local chosen
+    for index,name in ipairs(options) do
+        if marked(prefix..index) then
+            assert(not chosen,"ambiguous weapon signals")
+            chosen=name
+        end
+    end
+    if chosen then return chosen,supported[chosen][3] end
+end
+local function handle(choice)
+    local row=supported[choice]
+    local table=row[2].."ItemData"
+    local dt=StaticFindObject("/Game/Gameplay/Inventory/Data/Weapons/"..table.."."..table)
+    assert(valid(dt),"missing weapon table")
+    return {DataTable=dt,RowName=FName(row[1]..".Common")}
+end
+-- The listen server can save the pre-visit bag after the host equips
+-- a newly researched item. Capture an exact local Common item only.
+function Equipment.homeSlot(pc,code)
+    local choice=options[code]
+    local b,bag=pc.Pawn,pc.ItemStorage
+    if not choice or not valid(b) or not b:IsLocallyControlled() or not b:HasAuthority()
+        or not same(b:GetController(),pc) or not valid(bag) or not same(bag:GetOuter(),pc) then return end
+    local inv=b:GetInventoryComponent()
+    if not valid(inv) or not same(inv:GetItemStorage(),bag) then return end
+    local slot=bag:GetEquippedItemSlotID({TagName=FName("Type.Item.Weapon")},1)
+    if slot<1 or slot>65535 or slot%1~=0 then return end
+    local gun=bag:GetItemInstance(slot)
+    if kind(gun)~=supported[choice][3] or not same(gun,inv:GetSecondaryWeapon())
+        or not gun:HasAuthority() or not (same(gun:GetOwner(),pc) or same(gun:GetOwner(),b)) then return end
+    local expected=handle(choice)
+    local h=bag:GetItemDataHandleBySlotID(slot)
+    if not same(h.DataTable,expected.DataTable) or h.RowName:ToString()~=expected.RowName:ToString()
+        or not bag:HasItem(expected,{},0) then return end
+    return slot
+end
 function Equipment.prime(b,c,bag,slot,gun,log)
     assert(same(bag:GetOrCreateItemInstance(slot),gun) and gun:HasAuthority()
         and (same(gun:GetOwner(),c) or same(gun:GetOwner(),b)),"unexpected storage weapon")
@@ -18,7 +76,7 @@ function Equipment.prime(b,c,bag,slot,gun,log)
         end)
         local max,clip=gun:GetMaxAmmo(),gun:GetClipSize()
         assert(ammo and ammo.CurrentAmmo==amount and ammo.CurrentAmmoInClip==0 and amount>=0
-            and amount<=max and max>clip and clip>0 and max<=250,"gun reserve unknown")
+            and amount<=max and max>clip and clip>0 and max<=1000,"gun reserve unknown")
         if amount==0 then ammo.CurrentAmmo=max end
         ammo.CurrentAmmoInClip=math.min(clip,ammo.CurrentAmmo)
         assert(gun:GetCurrentAmmo(false)==(amount==0 and max or amount) and gun:GetCurrentAmmoInClip()>0,
@@ -53,9 +111,9 @@ function Equipment.release(manager,log)
     lent=nil
 end
 function Equipment.resolve(manager,choice,fn,log)
-    assert(not lent and (choice=="Light" or choice=="Heavy"),"unsupported equipment")
+    assert(not lent and supported[choice],"unsupported equipment")
     assert(valid(manager) and kind(manager)=="BPDimensionProgressManager_C" and owned(manager,start)==1,"missing equipment manager")
-    local target="Type.Item.Weapon.HandCannon."..choice
+    local target="Type.Item.Weapon."..supported[choice][1]
     local prior=owned(manager,target)
     if prior then assert(prior==1,"unavailable weapon") fn() return end
     manager:SetIntValue({TagName=FName(category)},{TagName=FName(target)},1)
@@ -69,13 +127,12 @@ end
 -- including the stowed slot, without holding UObject references across ticks.
 local function checkHost(pc,log,now)
     if not lent or lent.next and now<lent.next then return end
-    local t=StaticFindObject("/Game/Gameplay/Inventory/Data/Weapons/HandCannonsItemData.HandCannonsItemData")
     local bag=pc.ItemStorage
     local inv=pc.Pawn:GetInventoryComponent()
-    assert(valid(t) and valid(bag) and valid(inv) and same(bag:GetOuter(),pc) and same(bag,inv:GetItemStorage()),
+    assert(valid(bag) and valid(inv) and same(bag:GetOuter(),pc) and same(bag,inv:GetItemStorage()),
         "missing host inventory")
-    local h={DataTable=t,RowName=FName("HandCannon."..lent.choice..".Common")}
-    assert(not bag:HasItem(h,{},0) and kind(inv:GetSecondaryWeapon())~="BP_HandCannon_"..lent.choice.."_C",
+    local h=handle(lent.choice)
+    assert(not bag:HasItem(h,{},0) and kind(inv:GetSecondaryWeapon())~=supported[lent.choice][3],
         "guest weapon leaked into host inventory")
     if not lent.next then log("equipment verified separate host bag") end
     lent.next=now+1.5
@@ -140,7 +197,7 @@ function Equipment.new(marked,log)
     local done,attempt,age
     return function(pc,b)
         if done then return true end
-        local choice=marked("secondary1") and "Light" or marked("secondary2") and "Heavy" or nil
+        local choice=Equipment.selection(marked,"secondary")
         if not choice then done=true return true end
         age=(age or 0)+1
         assert(age<45,"missing equipment owner")
@@ -157,7 +214,7 @@ function Equipment.new(marked,log)
         local category={TagName=FName("Type.Item.Weapon")}
         local slot=bag:GetEquippedItemSlotID(category,1)
         local gun=inv:GetSecondaryWeapon()
-        local wanted="BP_HandCannon_"..choice.."_C"
+        local wanted=supported[choice][3]
         if kind(gun)==wanted and slot>=0 then
             if not attempt then Equipment.prime(b,c,bag,slot,gun,log) end
             done=true
@@ -169,10 +226,8 @@ function Equipment.new(marked,log)
             assert(attempt<14,"second weapon unavailable")
             return false
         end
-        local t=StaticFindObject("/Game/Gameplay/Inventory/Data/Weapons/HandCannonsItemData.HandCannonsItemData")
-        assert(valid(t),"missing hand cannon data")
         assert(slot<0 and not valid(gun),"unexpected guest equipment")
-        local h={DataTable=t,RowName=FName("HandCannon."..choice..".Common")}
+        local h=handle(choice)
         assert(bag:IsItemHandleAllowedAtSlot(h,1),"weapon incompatible")
         provision(pc,bag,inv,h,choice,log)
         attempt=1
@@ -184,7 +239,7 @@ function Equipment.host(marked,log)
     local tried,complete=0,false
     return function(pc)
         if complete then return true end
-        local choice=marked("deferred1") and "Light" or marked("deferred2") and "Heavy" or nil
+        local choice=Equipment.selection(marked,"deferred")
         if not choice then complete=true return true end
         local b=pc.Pawn
         local inv=b:GetInventoryComponent()
@@ -194,7 +249,7 @@ function Equipment.host(marked,log)
         local gun=inv:GetSecondaryWeapon()
         local cat={TagName=FName("Type.Item.Weapon")}
         local slot=bag:GetEquippedItemSlotID(cat,1)
-        if kind(gun)=="BP_HandCannon_"..choice.."_C" and slot>=0 and same(bag:GetItemInstance(slot),gun) then
+        if kind(gun)==supported[choice][3] and slot>=0 and same(bag:GetItemInstance(slot),gun) then
             log("second weapon host "..kind(gun))
             complete=true
             return true
@@ -203,9 +258,8 @@ function Equipment.host(marked,log)
         assert(tried<16,"could not restore host equipment")
         if tried==1 then
             assert(not valid(gun) and slot<0 and inv.CurrentWeaponIndex==0,"unexpected weapon slot")
-            local t=StaticFindObject("/Game/Gameplay/Inventory/Data/Weapons/HandCannonsItemData.HandCannonsItemData")
-            local h={DataTable=t,RowName=FName("HandCannon."..choice..".Common")}
-            assert(valid(t) and bag:HasItem(h,{},0),"missing host weapon")
+            local h=handle(choice)
+            assert(bag:HasItem(h,{},0),"missing host weapon")
             local all=FindAllOf("DimensionInventoryWidgetController2") or {}
             if #all==1 and same(all[1]:GetOuter(),pc) then
                 log("second weapon host widget")
@@ -216,7 +270,6 @@ function Equipment.host(marked,log)
         return false
     end
 end
-local identifiers={BP_HandCannon_Medium_C=1,BP_HandCannon_Light_C=2,BP_HandCannon_Heavy_C=3}
 local function active(b)
     local w=b:GetWeapon()
     if not valid(w) or not same(w:GetOwner(),b) or not same(w.MyPawn,b) then return 0 end
@@ -229,7 +282,7 @@ end
 local function drawGuard(marked,log,gs)
     local enabled,last,waiting,block,disagree
     return function(pc,id,packet,now)
-        if enabled==nil then enabled=marked("secondary1") or marked("secondary2") end
+        if enabled==nil then enabled=Equipment.selection(marked,"secondary")~=nil end
         if not enabled then return end
         local b=pc.Pawn
         if not same(b:GetController(),pc) or b:HasAuthority() or not same(b,pc.AcknowledgedPawn) then return end
@@ -291,7 +344,10 @@ function Equipment.status(role,marked,log,gs)
         out.accepted=0
         if not packet or not other:HasAuthority() or other:IsLocallyControlled() then return end
         local id=packet.weapon
-        if not tracked then tracked=marked("secondary1") and 2 or marked("secondary2") and 3 or 0 end
+        if not tracked then
+            local _,actor=Equipment.selection(marked,"secondary")
+            tracked=identifiers[actor] or 0
+        end
         if id==0 or id~=1 and id~=tracked or out.patient>=2 or other:GetHealth()<=0 then return end
         if tracked==0 then
             if id==1 and actual==id then out.accepted=id end

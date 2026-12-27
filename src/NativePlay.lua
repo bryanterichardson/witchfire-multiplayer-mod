@@ -193,7 +193,7 @@ LoopInGameThreadWithDelay(35,function()
                 -- requests exit. Retire the pair before the first disappears.
                 effects=nil
                 pcall(leave)
-                if role=="host" and (marked("secondary1") or marked("secondary2")) then
+                if role=="host" and require("NativeEquipment").selection(marked,"secondary") then
                     -- This visit is being discarded (Q or a team wipe).
                     -- Never request a save or confirm an extraction here.
                     local ok,err=pcall(function()

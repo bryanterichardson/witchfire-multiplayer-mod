@@ -14,6 +14,118 @@ internal static class CompiledTests {
         try { action(); } catch(IOException){return;} catch(InvalidDataException){return;}
         throw new Exception("Should have rejected "+context);
     }
+    static void ResearchCheck(string original,string root) {
+        var file=Combine(original,"Slot_0.json");
+        var hash=Guard.Hash(file);
+        var prior=JsonNode.Parse(File.ReadAllText(file));
+        var a=Combine(root,"work","research-"+Guid.NewGuid().ToString("N"));
+        var b=Combine(a,"after");
+        Directory.CreateDirectory(b);
+        static JsonNode History(JsonNode d) => d["Save"]["Subsystems"]["Research"]["SaveLoadResearchedProjects"];
+        static JsonNode Gear(JsonNode d) => d["Save"]["GameInstance"]["ProgressManager"]["IntegerMaps"]["Progression.Category.Unlocked.Items"]["map"];
+        const string project="Research.Weapon.HandCannon.Light";
+        const string access="Type.Item.Weapon.HandCannon.Light";
+        History(prior)[project]=1;
+        Gear(prior)[access]=1;
+        Gear(prior)["Type.Item.Booster.Varia.Health.01"]=1;
+        File.WriteAllText(Combine(a,"Slot_0.json"),prior.ToJsonString());
+        var next=prior.DeepClone();
+        Gear(next).AsObject().Remove("Type.Item.Booster.Varia.Health.01");
+        History(next)["Research.Weapon.HandCannon.Heavy"]=1;
+        Gear(next)["Type.Item.Weapon.HandCannon.Heavy"]=1;
+        void Test() {
+            File.WriteAllText(Combine(b,"Slot_0.json"),next.ToJsonString());
+            Characters.VerifyUnlocks(a,b);
+        }
+        Test();
+        History(next).AsObject().Remove(project);
+        Reject(Test,"lost completed research in storage");
+        History(next)[project]=0;
+        Reject(Test,"decreased completed research count");
+        History(next)[project]=1;
+        Gear(next).AsObject().Remove(access);
+        Reject(Test,"lost access despite completed research");
+        Gear(next)[access]="1";
+        Reject(Test,"invalid unlock type");
+        Gear(next)[access]=1;
+        Test();
+        const string prefix="/Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData|";
+        const string study="Research.Weapon.Shotgun.Medium";
+        JsonArray Pending(double units) => new JsonArray(new JsonObject {
+            ["projectHandle"]=prefix+study,["timeUnits"]=units,["questId"]=-1
+        });
+        prior["Save"]["Subsystems"]["Research"]["SaveLoadCurrentProjects"]=Pending(3.5);
+        File.WriteAllText(Combine(a,"Slot_0.json"),prior.ToJsonString());
+        void Return() {
+            Test();
+            Characters.VerifyProjects(a,b);
+        }
+        var research=next["Save"]["Subsystems"]["Research"];
+        Reject(Return,"lost active project");
+        research["SaveLoadCurrentProjects"]=Pending(3);
+        Reject(Return,"lost research time");
+        research["SaveLoadCurrentProjects"]=Pending(4);
+        Return();
+        Require(Characters.ProjectSummary(b).Contains("Medium Shotgun (4 time units)"),"project summary");
+        string ownerKey=Guid.NewGuid().ToString("N");
+        var store=Combine(a,"personal");
+        var personal=Combine(store,ownerKey);
+        Directory.CreateDirectory(personal);
+        File.Copy(Combine(a,"Slot_0.json"),Combine(personal,"Slot_0.json"));
+        string token=Guid.NewGuid().ToString("N");
+        string Apply(string receipt) => Characters.CarryResearch(personal,b,token,receipt);
+        string claim=token+" "+study+",20,20!";
+        var incoming=Guard.Hash(Combine(b,"Slot_0.json"));
+        Reject(()=>Apply(null),"missing local study receipt");
+        Reject(()=>Apply(claim.Replace(token,Guid.NewGuid().ToString("N"))),"wrong visit");
+        Reject(()=>Apply(claim.Replace("Shotgun","AutoRifle")),"unowned project");
+        Reject(()=>Apply(claim.Replace(",20,20!",",21,20!")),"time above cost");
+        Reject(()=>Apply(claim.Replace(",20,20!",",NaN,20!")),"invalid time");
+        Reject(()=>Apply(claim.Replace(",20,20!",",3,20!")),"regressed time");
+        Reject(()=>Apply(token+" "+study+",20,20|"+study+",20,20!"),"duplicate field project");
+        Require(Apply(token+" "+study+",3.5,20!")==b,"kept higher native progress");
+        var confirmed=Apply(claim);
+        Require(Characters.ProjectSummary(confirmed).Contains("Medium Shotgun (20 time units)") &&
+            Guard.Hash(Combine(b,"Slot_0.json"))==incoming,"carry earned time on independent staging copy");
+        Console.WriteLine("PASS active research time, visit, identity, cap and unchanged game output");
+        research["SaveLoadCurrentProjects"].AsArray().Add(Pending(5)[0].DeepClone());
+        Reject(Return,"duplicate research");
+        research["SaveLoadCurrentProjects"]=new JsonArray();
+        History(next)[study]=1;
+        Return();
+        var claims=Characters.ProjectSummary(b);
+        Require(!claims.Contains("Saved research") && claims.Contains("Light hand cannon") &&
+            claims.Contains("Heavy hand cannon") && !claims.Contains("Medium Shotgun"),"verify both history and unlock");
+        Gear(next)["Type.Item.Weapon.Shotgun.Medium"]=1;
+        Return();
+        Require(Characters.ProjectSummary(b).Contains("Medium Shotgun"),"unlocked weapon listed after claim");
+        var stored=next["Save"]["PlayerController"]["ItemStorage"]["SaveLoadItemDataContainers"].AsArray();
+        int slot=stored.Max(i=>(int)i["slotId"])+1;
+        var native=Guard.Hash(Combine(b,"Slot_0.json"));
+        Reject(()=>Characters.ConfirmHomeWeapon(personal,b,4,slot),"partner rifle");
+        Reject(()=>Characters.ConfirmHomeWeapon(personal,b,3,slot-1),"occupied research slot");
+        Reject(()=>Characters.ConfirmHomeWeapon(personal,b,3,slot+1),"unknown research slot");
+        File.WriteAllText(Combine(store,"current.txt"),ownerKey);
+        var revision=new CoopRevision(store,Guid.ParseExact(token,"N"));
+        var live=token+" 3!";
+        var proof=token+" 3,"+slot+"!";
+        Reject(()=>revision.ConfirmEquipment(b,true,true,live),"new weapon without proof");
+        Reject(()=>revision.ConfirmEquipment(b,false,true,live,proof),"guest cannot rebuild the host slot");
+        Reject(()=>revision.ConfirmEquipment(b,true,false,live,proof),"new weapon in field");
+        Reject(()=>revision.ConfirmEquipment(b,true,true,live,proof,3),"temporary guest access");
+        Reject(()=>revision.ConfirmEquipment(b,true,true,live,proof.Replace(token,ownerKey)),"stale first equip");
+        Reject(()=>revision.ConfirmEquipment(b,true,true,live,proof.Replace(" 3,"," 4,")),"different observed item");
+        var weapon=revision.ConfirmEquipment(b,true,true,live,proof);
+        Require(Characters.Get(store,null,false)==personal,"staging alone cannot publish a first equip");
+        Require(Characters.Secondary(weapon)==3 && Characters.Secondary(personal)==0 &&
+            Guard.Hash(Combine(b,"Slot_0.json"))==native,"verified new shotgun on separate staging copy");
+        Reject(()=>Characters.ConfirmHomeWeapon(personal,b,3,slot),"duplicate first equip");
+        Console.WriteLine("PASS personal first equip, slot collision, partner exclusion and repeat protection");
+        Console.WriteLine("PASS personal project time, field loss checks and completed research");
+        Require(Guard.Hash(file)==hash,"research comparison changed character");
+        Console.WriteLine("PASS completed research and stored equipment access retained independently of new projects and run bonuses");
+    }
+
     static void RosterCheck(string root) {
         string first=Combine(root,"work","roster-"+Guid.NewGuid().ToString("N"));
         var roster=new Roster(first);
@@ -111,6 +223,7 @@ internal static class CompiledTests {
         Require(Characters.Id(first)!=Characters.Id(second),"unique character IDs");
         Require(Characters.Get(a,Village.Preset,true)==first,"reused identity");
         Require(Ranks.Read(first)==new Ranks(0,0,0,0,0,0),"empty starter ranks");
+        ResearchCheck(first,root);
         Require(Characters.Secondary(first)==0 && Characters.Secondary(second)==0,"empty second weapon");
         var extra=JsonNode.Parse(File.ReadAllText(Combine(first,"Slot_0.json")));
         var temp=Combine(root,"work","equipment-"+Guid.NewGuid().ToString("N"));
@@ -155,6 +268,22 @@ internal static class CompiledTests {
         details["sourceHandle"]="/Game/Gameplay/Inventory/Data/ItemDetails/WeaponDataDetails.WeaponDataDetails|HandCannon.Heavy.Common";
         File.WriteAllText(currentWeapon,extra.ToJsonString());
         Require(Characters.Secondary(gearOwner)==2,"owned Heavy secondary");
+        foreach(var (code,family,row) in new[]{(3,"Shotguns","Shotgun.Medium"),(4,"AutoRifles","AutoRifle.Heavy")}) {
+            var sample=extra.DeepClone();
+            var stored=sample["Save"]["PlayerController"]["ItemStorage"];
+            var item=stored["SaveLoadItemDataContainers"].AsArray().Single(n=>(int)n["slotId"]==9);
+            var definition=stored["SaveLoadWeaponDataDetails"].AsArray().Single(n=>(int)n["detailsId"]==9);
+            item["sourceHandle"]=$"/Game/Gameplay/Inventory/Data/Weapons/{family}ItemData.{family}ItemData|{row}.Common";
+            File.WriteAllText(currentWeapon,sample.ToJsonString());
+            Reject(()=>Characters.Secondary(gearOwner),"cross-family definition");
+            definition["sourceHandle"]=$"/Game/Gameplay/Inventory/Data/ItemDetails/WeaponDataDetails.WeaponDataDetails|{row}.Common";
+            File.WriteAllText(currentWeapon,sample.ToJsonString());
+            Require(Characters.Secondary(gearOwner)==code && Characters.ReadyForParty(gearOwner),"common "+row);
+            item["sourceHandle"]=((string)item["sourceHandle"]).Replace(".Common",".Rare");
+            File.WriteAllText(currentWeapon,sample.ToJsonString());
+            Reject(()=>Characters.Secondary(gearOwner),"unknown tier of "+row);
+        }
+        Console.WriteLine("PASS Medium Shotgun and Heavy Auto Rifle with independent matching item definitions");
         bag["SaveLoadEquippedSlotData"][0]["equippedSlotIds"][2]=9;
         File.WriteAllText(currentWeapon,extra.ToJsonString());
         Reject(()=>Characters.Secondary(gearOwner),"unverified demonic slot");

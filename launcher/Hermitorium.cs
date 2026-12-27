@@ -17,7 +17,7 @@ internal static class Hermitorium {
         var revision=new CoopRevision(store,Guid.ParseExact(stage.Token,"N"));
         var saved=stage.Saved(Role);
         Console.WriteLine(CoopRevision.Describe(selected));
-        Console.WriteLine("Opening the Hermitorium for this co-op character. Keep the starting hand cannon in slot one. Slot two can hold a common Light or Heavy hand cannon.");
+        Console.WriteLine("Opening the Hermitorium for this co-op character. Keep the starting hand cannon in slot one. Slot two can hold a common Light or Heavy hand cannon, Medium Shotgun or Heavy Auto Rifle.");
         Console.WriteLine("Close in-game menus, then hold F7 to save and close. F8 discards changes. Q here also cancels.");
         Process game=null;
         int firstGold=0,firstFire=0,gold=0,fire=0,secondary=-1;
@@ -57,7 +57,7 @@ internal static class Hermitorium {
                 if(reply!=null) {
                     if(!ready || !reply.StartsWith("save,",StringComparison.Ordinal))
                         throw new IOException("Could not confirm preparation. Previous co-op character preserved.");
-                    var confirmation=Regex.Match(reply,@"\Asave,([0-9]{1,8},[0-9]{1,8}),([012])\z");
+                    var confirmation=Regex.Match(reply,@"\Asave,([0-9]{1,8},[0-9]{1,8}),([01234])\z");
                     if(!confirmation.Success) throw new IOException("No confirmed loadout. Previous character preserved.");
                     (gold,fire)=Parse(confirmation.Groups[1].Value);
                     secondary=int.Parse(confirmation.Groups[2].Value);

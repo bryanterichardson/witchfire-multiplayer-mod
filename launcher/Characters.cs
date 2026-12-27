@@ -55,6 +55,13 @@ internal static class Characters {
             ?? throw new InvalidDataException("Missing expedition seed.");
     }
 
+    // These IDs are part of the private-link format. The item definition
+    // and upgrade must both belong to the same installed weapon family.
+    static readonly (string Table,string Row)[] Secondaries = {
+        ("",""),("HandCannons","HandCannon.Light"),("HandCannons","HandCannon.Heavy"),
+        ("Shotguns","Shotgun.Medium"),("AutoRifles","AutoRifle.Heavy")
+    };
+
     // Only known native Common variants. The peer never supplies a path,
     // an inventory slot, arbitrary class name or an ammunition count.
     internal static int Secondary(string folder) {
@@ -72,18 +79,20 @@ internal static class Characters {
         if(id<0 || (int)ids[0]==id || match.Length!=1 || (bool?)match[0]["bStashed"]!=false ||
            (int?)match[0]["itemCount"]!=1 || (int?)match[0]["detailsId"] is not >=0)
             throw new InvalidDataException("Unexpected second weapon.");
-        const string path="/Game/Gameplay/Inventory/Data/Weapons/HandCannonsItemData.HandCannonsItemData|HandCannon.";
         var details=bag["SaveLoadWeaponDataDetails"].AsArray()
             .Where(i=>(int?)i?["detailsId"]==(int)match[0]["detailsId"]).ToArray();
-        const string detail="/Game/Gameplay/Inventory/Data/ItemDetails/WeaponDataDetails.WeaponDataDetails|HandCannon.";
+        const string path="/Game/Gameplay/Inventory/Data/";
+        const string detail=path+"ItemDetails/WeaponDataDetails.WeaponDataDetails|";
         var handle=(string)match[0]["sourceHandle"];
-        if(details.Length!=1 || handle==null || !handle.StartsWith(path,StringComparison.Ordinal) ||
-           (string)details[0]["sourceHandle"]!=detail+handle[path.Length..])
-            throw new InvalidDataException("Second weapon and upgrade record do not match.");
-        return handle switch {
-            path+"Light.Common" => 1, path+"Heavy.Common" => 2,
-            _ => throw new InvalidDataException("Unsupported second weapon. Visit the Hermitorium and empty the second slot.")
-        };
+        for(int i=1;i<Secondaries.Length;i++) {
+            var (family,row)=Secondaries[i];
+            var table=family+"ItemData";
+            if(handle!=path+"Weapons/"+table+"."+table+"|"+row+".Common") continue;
+            if(details.Length!=1 || (string)details[0]["sourceHandle"]!=detail+row+".Common")
+                throw new InvalidDataException("Second weapon and upgrade record do not match.");
+            return i;
+        }
+        throw new InvalidDataException("Unsupported second weapon. Visit the Hermitorium and empty the second slot.");
     }
 
     // The listen server equips a copy of the host's loadout while
@@ -121,7 +130,7 @@ internal static class Characters {
     // Reconnect just that pointer on a new staging copy. Never create an
     // item, change a nonempty slot or rewrite either input file.
     internal static string RestoreDeferred(string source,string returned,int expected) {
-        if(expected is not (1 or 2) || Secondary(source)!=expected || Secondary(returned)!=0 ||
+        if(expected<=0 || expected>=Secondaries.Length || Secondary(source)!=expected || Secondary(returned)!=0 ||
            !ReadyForVillage(returned,primaryOnly:true) || Id(source)!=Id(returned))
             throw new InvalidDataException("Cannot confirm the returned weapon.");
         var initial=Path.Combine(source,"Slot_0.json");
@@ -157,14 +166,79 @@ internal static class Characters {
         return restored;
     }
 
+    // A native Research claim grants access, not an item. Only restore a
+    // first Common equip observed in the local authority bag at departure.
+    // Fail closed on a stored variant, ambiguous detail ID or occupied slot.
+    internal static string ConfirmHomeWeapon(string original,string returned,int code,int slot) {
+        static InvalidDataException Bad() => new("Cannot confirm an equipped research reward. Previous character kept.");
+        if(code<=0 || code>=Secondaries.Length || slot<1 || slot>65535 ||
+           Secondary(original)!=0 || Secondary(returned)!=0 || Id(original)!=Id(returned) ||
+           !ReadyForVillage(original,true) || !ReadyForVillage(returned,true)) throw Bad();
+        var initial=Path.Combine(original,"Slot_0.json");
+        var final=Path.Combine(returned,"Slot_0.json");
+        var before=Guard.Hash(initial);
+        var after=Guard.Hash(final);
+        var a=Read(initial)["Save"];
+        var data=Read(final);
+        var b=data["Save"];
+        var (family,row)=Secondaries[code];
+        var project="Research.Weapon."+row;
+        var handle="/Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData|"+project;
+        bool Earned(JsonNode save) =>
+            (int?)save["Subsystems"]?["Research"]?["SaveLoadResearchedProjects"]?[project]==1 &&
+            (int?)save["GameInstance"]?["ProgressManager"]?["IntegerMaps"]?["Progression.Category.Unlocked.Items"]?["map"]?["Type.Item.Weapon."+row]==1;
+        JsonNode[] Pending(JsonNode save) =>
+            (save["Subsystems"]?["Research"]?["SaveLoadCurrentProjects"]?.AsArray() ?? new JsonArray())
+                .Where(p=>(string)p["projectHandle"]==handle).ToArray();
+        var active=Pending(a);
+        if(!Earned(b) || Pending(b).Length!=0 ||
+           !(Earned(a) && active.Length==0 || !Earned(a) && active.Length==1 &&
+             (int?)active[0]["questId"]==-1 && (double?)active[0]["timeUnits"]>0)) throw Bad();
+
+        static JsonNode Bag(JsonNode save) => save["PlayerController"]["ItemStorage"];
+        static JsonNode Slots(JsonNode save) => Bag(save)["SaveLoadEquippedSlotData"].AsArray()
+            .Single(i=>(string)i["equipSlotTag"]=="Type.Item.Weapon")["equippedSlotIds"];
+        if((int)Slots(a)[0]!=(int)Slots(b)[0]) throw Bad();
+        foreach(var save in new[]{a,b}) {
+            var items=Bag(save)["SaveLoadItemDataContainers"].AsArray();
+            if(items.Count==0 || items.Max(i=>(int)i["slotId"])!=slot-1 ||
+               items.Any(i=>(int?)i["detailsId"]==slot) ||
+               Bag(save)["SaveLoadEquippedSlotData"].AsArray().Any(i=>i["equippedSlotIds"].AsArray().Any(id=>(int?)id==slot))) throw Bad();
+            foreach(var field in Bag(save).AsObject()) {
+                if(field.Value is not JsonArray list) continue;
+                if(list.Any(i=>(int?)i["detailsId"]==slot ||
+                   ((string)i["sourceHandle"])?.Contains("|"+row+".",StringComparison.Ordinal)==true)) throw Bad();
+            }
+        }
+        const string path="/Game/Gameplay/Inventory/Data/";
+        string table=family+"ItemData";
+        Bag(b)["SaveLoadItemDataContainers"].AsArray().Add(new JsonObject{
+            ["slotId"]=slot,["detailsId"]=slot,["itemCount"]=1,["bStashed"]=false,
+            ["dateTimeAdded"]=DateTime.UtcNow.ToString("yyyy.MM.dd-HH.mm.ss",CultureInfo.InvariantCulture),
+            ["sourceHandle"]=path+"Weapons/"+table+"."+table+"|"+row+".Common"});
+        Bag(b)["SaveLoadWeaponDataDetails"].AsArray().Add(new JsonObject{
+            ["detailsId"]=slot,["tierQuestId"]=-1,
+            ["sourceHandle"]=path+"ItemDetails/WeaponDataDetails.WeaponDataDetails|"+row+".Common"});
+        Slots(b)[1]=slot;
+        var folder=Path.Combine(Path.GetDirectoryName(returned),"confirmed-home-weapon");
+        Guard.Direct(folder);
+        if(Directory.Exists(folder)) throw Bad();
+        Directory.CreateDirectory(folder);
+        var file=Path.Combine(folder,"Slot_0.json");
+        Guard.Direct(file);
+        using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write))
+            JsonSerializer.Serialize(output,data,new JsonSerializerOptions{MaxDepth=512});
+        if(!JsonNode.DeepEquals(Read(file),data) || !ReadyForParty(folder) || Secondary(folder)!=code ||
+           Id(folder)!=Id(original) || before!=Guard.Hash(initial) || after!=Guard.Hash(final)) throw Bad();
+        return folder;
+    }
+
     // The listen server may need to resolve a guest weapon the host
     // has never researched. A return cannot grant the host that weapon.
     internal static void VerifyPersonalGear(string original,string returned,int other) {
         if(other==0) return;
-        string kind=other switch {
-            1=>"Light",2=>"Heavy",_=>throw new InvalidDataException("Invalid guest loadout.")
-        };
-        string row="HandCannon."+kind;
+        if(other<1 || other>=Secondaries.Length) throw new InvalidDataException("Invalid guest loadout.");
+        string row=Secondaries[other].Row;
         static JsonNode Save(string folder) => Read(Path.Combine(folder,"Slot_0.json"))["Save"];
         static JsonNode Projects(JsonNode save) => save["Subsystems"]?["Research"]?["SaveLoadResearchedProjects"];
         static JsonNode Unlocks(JsonNode save) =>
@@ -187,6 +261,152 @@ internal static class Characters {
            !JsonNode.DeepEquals(Projects(a)?[research],Projects(b)?[research]) ||
            !JsonNode.DeepEquals(Unlocks(a)?[key],Unlocks(b)?[key]))
             throw new InvalidDataException("Guest equipment changed the host character. The previous character is preserved.");
+    }
+
+    // Research history and permanent gear access belong to the local
+    // character, including items they left in storage. A changing list
+    // of active projects or temporary Arcana is not a loss of ownership.
+    internal static void VerifyUnlocks(string original,string returned) {
+        static JsonNode Save(string path) => Read(Path.Combine(path,"Slot_0.json"))["Save"];
+        static JsonNode History(JsonNode save) =>
+            save["Subsystems"]?["Research"]?["SaveLoadResearchedProjects"];
+        static JsonNode Gear(JsonNode save) =>
+            save["GameInstance"]?["ProgressManager"]?["IntegerMaps"]?["Progression.Category.Unlocked.Items"]?["map"];
+        static bool Equipment(string key) =>
+            new[]{"Weapon.","Ability.","Ring.","Relic.","Fetish."}.Any(
+                prefix=>key.StartsWith("Type.Item."+prefix,StringComparison.Ordinal));
+        static void Retained(JsonNode from,JsonNode to,bool gear) {
+            if(from==null) return;
+            if(from is not JsonObject histories)
+                throw new InvalidDataException("Cannot verify research history. Previous character kept.");
+            foreach(var entry in histories) {
+                if(gear ? !Equipment(entry.Key) : !entry.Key.StartsWith("Research.",StringComparison.Ordinal)) continue;
+                if(entry.Value is not JsonValue v || !v.TryGetValue<int>(out var old) || old<0 ||
+                   (old>0 && (to?[entry.Key] is not JsonValue value ||
+                              !value.TryGetValue<int>(out var current) || current<old)))
+                    throw new InvalidDataException("Lost research or equipment access. Previous character kept.");
+            }
+        }
+        var a=Save(original);
+        var b=Save(returned);
+        Retained(History(a),History(b),false);
+        Retained(Gear(a),Gear(b),true);
+    }
+
+    // Projects may be cancelled or claimed at home. During a field visit
+    // they can advance or complete, but a silent reset loses earned time.
+    // Co-op passage and extraction can write stale research even after
+    // a native resave. Reconcile only the elapsed time of matching local
+    // projects. A claim, item or permanent unlock must come from the game.
+    internal static string CarryResearch(string original,string returned,string token,string receipt) {
+        const string prefix="/Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData|";
+        static InvalidDataException Bad() => new("Cannot verify personal research time. Previous character kept.");
+        static JsonArray Active(JsonNode save) =>
+            save["Save"]?["Subsystems"]?["Research"]?["SaveLoadCurrentProjects"]?.AsArray() ?? new JsonArray();
+        static double Number(string text) {
+            if(!double.TryParse(text,NumberStyles.Float,CultureInfo.InvariantCulture,out var n) ||
+               !double.IsFinite(n) || n<0 || n>100000) throw Bad();
+            return n;
+        }
+        var source=Path.Combine(original,"Slot_0.json");
+        var active=Active(Read(source));
+        var timed=active.Where(row=>(int?)row["questId"]==-1).ToArray();
+        if(receipt==null && timed.Length==0) return returned;
+        if(receipt==null || receipt.Length>2048 || !receipt.StartsWith(token+" ",StringComparison.Ordinal) ||
+           !receipt.EndsWith('!') || !Guid.TryParseExact(token,"N",out var key) || key==Guid.Empty ||
+           Id(original)!=Id(returned)) throw Bad();
+        var path=Path.Combine(returned,"Slot_0.json");
+        var snapshot=Guard.Hash(path);
+        var result=Read(path);
+        var after=Active(result);
+        var seen=new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
+        bool changed=false;
+        foreach(var line in receipt[(token.Length+1)..^1].Split('|')) {
+            var parts=line.Split(',');
+            if(parts.Length!=3 || !Regex.IsMatch(parts[0],@"\AResearch\.[a-zA-Z0-9_.]{1,81}\z") ||
+               !seen.Add(parts[0])) throw Bad();
+            var handle=prefix+parts[0];
+            var first=active.Where(row=>(string)row["projectHandle"]==handle).ToArray();
+            var last=after.Where(row=>(string)row["projectHandle"]==handle).ToArray();
+            if(first.Length!=1 || last.Length!=1 || (int?)first[0]["questId"]!=-1 || (int?)last[0]["questId"]!=-1) throw Bad();
+            double time=Number(parts[1]),max=Number(parts[2]);
+            double start=(double)first[0]["timeUnits"],end=(double)last[0]["timeUnits"];
+            if(max<=0 || time>max || start<0 || end<0 || time+0.0001<start || end>max+0.0001) throw Bad();
+            if(time>end) {
+                last[0]["timeUnits"]=time;
+                changed=true;
+            }
+        }
+        if(seen.Count!=timed.Length) throw Bad();
+        if(!changed) return returned;
+        string folder=Path.Combine(Path.GetDirectoryName(returned),"confirmed-research");
+        Guard.Direct(folder);
+        if(Directory.Exists(folder)) throw Bad();
+        Directory.CreateDirectory(folder);
+        var file=Path.Combine(folder,"Slot_0.json");
+        Guard.Direct(file);
+        using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+            JsonSerializer.Serialize(output,result,new JsonSerializerOptions{MaxDepth=512});
+        if(Guard.Hash(path)!=snapshot || Id(folder)!=Id(original)) throw Bad();
+        VerifyProjects(original,folder);
+        return folder;
+    }
+
+    internal static void VerifyProjects(string original,string returned) {
+        static JsonNode Research(string path) =>
+            Read(Path.Combine(path,"Slot_0.json"))["Save"]?["Subsystems"]?["Research"];
+        const string data="/Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData|";
+        static double Units(JsonNode project) {
+            if(project?["timeUnits"] is JsonValue value && value.TryGetValue<double>(out var units) &&
+               double.IsFinite(units) && units>=0) return units;
+            throw new InvalidDataException("Invalid project progress. Previous character kept.");
+        }
+        var a=Research(original);
+        if(a?["SaveLoadCurrentProjects"] is not JsonArray {Count:>0} started) return;
+        var b=Research(returned);
+        var active=b?["SaveLoadCurrentProjects"] as JsonArray ?? new JsonArray();
+        foreach(var item in started) {
+            var handle=(string)item?["projectHandle"];
+            if(handle==null || !handle.StartsWith(data+"Research.",StringComparison.Ordinal) ||
+                started.Count(row=>(string)row?["projectHandle"]==handle)!=1)
+                throw new InvalidDataException("Cannot identify the active project. Previous character kept.");
+            var name=handle[data.Length..];
+            var found=active.Where(row=>(string)row?["projectHandle"]==handle).ToArray();
+            int old=(int?)a["SaveLoadResearchedProjects"]?[name] ?? 0;
+            int now=(int?)b?["SaveLoadResearchedProjects"]?[name] ?? 0;
+            if(found.Length==0 && now>old) continue;
+            if(found.Length!=1 || Units(found[0])<Units(item))
+                throw new InvalidDataException("Research progress lost during travel. Previous character kept.");
+        }
+    }
+
+    static string ProjectName(string id) => id switch {
+        "Research.Weapon.HandCannon.Light"=>"Light hand cannon",
+        "Research.Weapon.HandCannon.Heavy"=>"Heavy hand cannon",
+        "Research.Weapon.Shotgun.Medium"=>"Medium Shotgun",
+        "Research.Weapon.AutoRifle.Heavy"=>"Heavy Auto Rifle",
+        _=>id!=null && Regex.IsMatch(id,@"\AResearch\.[a-zA-Z0-9_\.]{1,80}\z")
+            ? id["Research.".Length..].Replace('.',' ') : "Project"
+    };
+
+    internal static string ProjectSummary(string path) {
+        var save=Read(Path.Combine(path,"Slot_0.json"))["Save"];
+        var data=save?["Subsystems"]?["Research"];
+        var done=data?["SaveLoadResearchedProjects"];
+        var access=save?["GameInstance"]?["ProgressManager"]?["IntegerMaps"]?["Progression.Category.Unlocked.Items"]?["map"];
+        static bool Positive(JsonNode n) => n is JsonValue v && v.TryGetValue<int>(out var i) && i>0;
+        var unlocked=Secondaries.Skip(1).Where(item=>Positive(done?["Research.Weapon."+item.Row]) &&
+            Positive(access?["Type.Item.Weapon."+item.Row])).Select(item=>ProjectName("Research.Weapon."+item.Row)).ToArray();
+        var summary=unlocked.Length>0 ? " Research unlocked • "+string.Join(", ",unlocked)+"." : "";
+        if(data?["SaveLoadCurrentProjects"] is not JsonArray {Count:>0} projects) return summary;
+        var parts=projects.Select(row=>{
+            var id=((string)row?["projectHandle"])?.Split('|').LastOrDefault();
+            var label=ProjectName(id);
+            var units=row?["timeUnits"];
+            return units is JsonValue n && n.TryGetValue<double>(out var v) && double.IsFinite(v) && v>=0
+                ? $"{label} ({v:0.##} time units)" : label;
+        });
+        return summary+" Saved research • "+string.Join(", ",parts)+".";
     }
 
     // Permanent equipment brought into an expedition must still belong to
@@ -252,7 +472,7 @@ internal static class Characters {
 
     internal static bool ReadyForParty(string folder) {
         if(!ReadyForVillage(folder)) return false;
-        try { return Secondary(folder) is 0 or 1 or 2; }
+        try { return Secondary(folder)<Secondaries.Length; }
         catch(InvalidDataException) { return false; }
     }
 

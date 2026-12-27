@@ -167,6 +167,13 @@ function Exit.new(role,dir,token,gs,log,hub)
         if status=="Depart" and site and site==id and site>0 and not back and not locked then
             local loadout=require("NativeHome").loadout(pc)
             if loadout==nil or not write("gear.result",loadout) then return end
+            if hub and host and loadout>0 then
+                local ok,slot=pcall(require("NativeEquipment").homeSlot,pc,loadout)
+                if ok and slot then
+                    if not write("home-weapon.result",loadout..","..slot) then return end
+                    log("home weapon confirmed "..loadout.." slot="..slot)
+                end
+            end
             if write("exit.lock",site) then
                 locked=site
                 log("exit locked "..id)
@@ -226,6 +233,36 @@ function Exit.new(role,dir,token,gs,log,hub)
     end
     return update
 end
+-- Base can serialize the departure snapshot after a successful return.
+-- Record only local native time. The launcher checks the same character
+-- and project in both saves. Never accept research data from the peer.
+local function study(gi,pc,log)
+    local list=FindAllOf("DimensionResearchSubsystem") or {}
+    local r=list[1]
+    if #list~=1 or not valid(r) or not same(r:GetOuter(),gi) or #r.CurrentProjects==0 then return end
+    if not valid(pc.Pawn) or not pc.Pawn:IsLocallyControlled() or not same(pc.Pawn:GetController(),pc)
+        or not same(r.CachedPlayerController,pc) or not valid(r.ResearchProjectsDataTable)
+        or r.ResearchProjectsDataTable:GetFullName()~="DataTable /Game/Gameplay/Research/ResearchProjectsData.ResearchProjectsData" then
+        error("research controller unavailable")
+    end
+    local seen,rows={},{}
+    r.CurrentProjects:ForEach(function(_,ref)
+        local v=ref:get()
+        local h=v.ProjectHandle
+        if not same(h.DataTable,r.ResearchProjectsDataTable) then error("unexpected research table") end
+        local name=h.RowName:ToString()
+        if seen[name] or not name:match("^Research%.[%w_.]+$") or #name>90 then error("ambiguous research") end
+        local units=r:GetProjectCurrentTimeUnits(h)
+        local limit=r:GetProjectRequiredTimeUnits(h)
+        log("research field "..name.." earned="..units.." required="..limit.." quest="..tostring(v.QuestID))
+        seen[name]=true
+        if v.QuestID~=-1 or limit<=0 then return end
+        if not (units>=0 and units<math.huge and limit<=100000 and units==v.TimeUnits) then error("invalid research time") end
+        rows[#rows+1]=string.format("%s,%.9g,%.9g",name,math.min(limit,units),limit)
+    end)
+    if #rows>0 then return table.concat(rows,"|") end
+end
+
 -- Travel runs on the existing 250 ms game-thread loop. Retire all
 -- Village references before invoking the local game's map change.
 function Exit.travel(d,w,pc,gs,scene,base,field,dir,token,log)
@@ -240,6 +277,7 @@ function Exit.travel(d,w,pc,gs,scene,base,field,dir,token,log)
         if scene~=field or not m:IsCurrentlyInRun() or m:IsLevelTagUpdatePending()
             or m.CurrentLevelTag.TagName:ToString()~="Level."..(require("NativeRoutes").level or "Village") or not valid(pc.Pawn)
             or pc.Pawn:GetHealth()<=0 or gold(pc)~=d.amount or fire(pc)~=d.stacks then error("exit invalidated") end
+        d.study=study(gi,pc,log)
         d.before=m:GetLevelExtractionsCount(level)
         if d.passage then
             -- The tutorial uses a passage. Never award an expedition win
@@ -290,6 +328,11 @@ function Exit.travel(d,w,pc,gs,scene,base,field,dir,token,log)
     end
     if actual~=d.amount or stacks~=d.stacks then error("balance changed after return") end
     if not d.closed then
+        if d.study then
+            local file=assert(io.open(dir.."research.result","wb"))
+            assert(file:write(token," ",d.study,"!"))
+            assert(file:close())
+        end
         local f=io.open(dir.."exit.result","wb")
         if not f then return end
         f:write(token,d.passage and " passage," or " ",d.site,",",d.amount,",",d.peer,",",d.expected,",",actual,",",d.opening,

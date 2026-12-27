@@ -4,7 +4,7 @@ param([Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$Build,
       [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$Base,
       [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{32}$')][string]$Field,
       [ValidatePattern('^[0-9a-f]{32}$')][string]$Regroup,
-      [switch]$Equipment,[switch]$Reverse)
+      [switch]$Equipment,[switch]$Reverse,[switch]$Research,[switch]$Claims)
 $ErrorActionPreference='Stop'
 if(!('WitchfireCoop.Guard' -as [type])){Add-Type -Path "$PSScriptRoot\..\src\Guard.cs"}
 $lab=Join-Path (Split-Path -Parent $PSScriptRoot) "work\build-$Build\clean\work\lab"
@@ -159,4 +159,95 @@ if($Equipment){
         }
     }
     'PASS separate loadouts and identities across all paired portal visits.'
+}
+if($Research){
+    if(!$Regroup -or $Equipment){throw 'Research requires a complete independent round trip'}
+    foreach($seat in 'Host','Guest'){
+        $own,$peer=if($seat -eq 'Host'){'Shotgun.Medium','AutoRifle.Heavy'}else{'AutoRifle.Heavy','Shotgun.Medium'}
+        $key=[regex]::Escape($own)
+        $start=Read-JourneyFile "$lab\$Base\$seat\Witchfire\Saved\Party.log"
+        $work=Read-JourneyFile "$lab\$Field\$seat\Witchfire\Saved\Party.log"
+        $regroupLog=Read-JourneyFile "$lab\$Regroup\$seat\Witchfire\Saved\Party.log"
+        if(($start+$work+$regroupLog) -match 'study error' -or
+           $start -notmatch "study started $key required=20(?:\.0+)?\b" -or
+           $work -notmatch "study progressed $key .* to=20(?:\.0+)? complete=true" -or
+           $regroupLog -notmatch "study regroup $key units=20(?:\.0+)? count=1 complete=true" -or
+           $regroupLog -notmatch "study claim $key recorded=true duplicate=false item=(true|false)"){
+            throw "$seat did not complete and claim exactly its own project"
+        }
+        $store=Join-Path (Split-Path -Parent $lab) "quick-$Base\$seat"
+        if((Read-JourneyFile "$store\current.txt") -cne $Field){throw "Unexpected selected revision for $seat"}
+        foreach($visit in $Base,$Field){
+            $save=ConvertFrom-Json -InputObject (Read-JourneyFile "$store\$visit\Slot_0.json") -Depth 512 -AsHashtable -DateKind String
+            $projects=$save.Save.Subsystems.Research
+            $list=@($projects.SaveLoadCurrentProjects)
+            $units=if($visit -eq $Base){0}else{20}
+            if($seen[$save.GUID] -cne $seat -or $list.Count -ne 1 -or
+               $list[0].projectHandle -cnotlike "*|Research.Weapon.$own" -or
+               $list[0].timeUnits -ne $units -or
+               $projects.SaveLoadResearchedProjects.Contains("Research.Weapon.$peer") -or
+               $projects.SaveLoadResearchedProjects.Contains("Research.Weapon.$own")){
+                throw "$seat project changed before its claim"
+            }
+        }
+        # ClaimResearch writes access and history. Equipping is a separate
+        # operation. This final local world is discarded when the trial ends.
+        $homePath="$lab\$Regroup\$seat\Witchfire\Saved\SaveGames\Slot_0.json"
+        $localSave=ConvertFrom-Json -InputObject (Read-JourneyFile $homePath) -Depth 512 -AsHashtable -DateKind String
+        $history=$localSave.Save.Subsystems.Research
+        $access=$localSave.Save.GameInstance.ProgressManager.IntegerMaps['Progression.Category.Unlocked.Items'].map
+        $bag=$localSave.Save.PlayerController.ItemStorage.SaveLoadItemDataContainers
+        if($seen[$localSave.GUID] -cne $seat -or @($history.SaveLoadCurrentProjects).Count -or
+           $history.SaveLoadResearchedProjects["Research.Weapon.$own"] -ne 1 -or
+           $history.SaveLoadResearchedProjects.Contains("Research.Weapon.$peer") -or
+           $access["Type.Item.Weapon.$own"] -ne 1 -or $access.Contains("Type.Item.Weapon.$peer") -or
+           @($bag | Where-Object sourceHandle -clike "*|$own.*").Count -gt 1 -or
+           @($bag | Where-Object sourceHandle -clike "*|$peer.*").Count){throw "Incorrect local unlock for $seat"}
+        "PASS $seat saved $own at 0 and 20, reopened it, claimed once and unlocked it locally. Field time accelerated."
+    }
+}
+if($Claims){
+    foreach($seat in 'Host','Guest'){
+        $own,$peer=if($seat -eq 'Host'){'Shotgun.Medium','AutoRifle.Heavy'}else{'AutoRifle.Heavy','Shotgun.Medium'}
+        $work=Join-Path (Split-Path -Parent $lab) "quick-$Base\$seat"
+        if((Read-JourneyFile "$work\current.txt") -cne $Base){throw 'Missing banked research'}
+        $path="$lab\$Field\$seat\Witchfire\Saved"
+        $record=Read-JourneyFile "$path\Party.log"
+        $arrival=Read-JourneyFile "$lab\$Base\$seat\Witchfire\Saved\Party.log"
+        $type=if($seat -eq 'Host'){'second weapon host BP_Shotgun_Medium_C'}else{'equipment second confirmed BP_AutoRifle_Heavy_C'}
+        $project=[regex]::Escape($own)
+        if($arrival -match 'study error|study equip unavailable' -or
+           $arrival -notmatch "study claim $project recorded=true duplicate=false" -or
+           $arrival -notmatch "study equip $project stored=true slot=([1-9][0-9]*) live=BP_" -or
+           $record -notmatch $type -or $record -match 'equipment guest refused|weapon restore refused|native error'){
+            throw "Missing live claim, inventory action or subsequent weapon on $seat"
+        }
+        if($record -match 'study error' -or $record -notmatch "study retained $project claimed=true"){
+            throw "Lost claim on next departure for $seat"
+        }
+        foreach($slot in "$work\$Base\Slot_0.json","$path\SaveGames\Slot_0.json"){
+            $character=ConvertFrom-Json -InputObject (Read-JourneyFile $slot) -Depth 512 -AsHashtable -DateKind String
+            $save=$character.Save
+            $projects=$save.Subsystems.Research.SaveLoadResearchedProjects
+            $items=$save.PlayerController.ItemStorage.SaveLoadItemDataContainers
+            $keys=$save.GameInstance.ProgressManager.IntegerMaps['Progression.Category.Unlocked.Items'].map
+            $bag=$save.PlayerController.ItemStorage
+            $selected=@($bag.SaveLoadEquippedSlotData | Where-Object equipSlotTag -ceq 'Type.Item.Weapon')
+            $weapon=@($items | Where-Object sourceHandle -clike "*|$own.Common")
+            $detail=@($bag.SaveLoadWeaponDataDetails | Where-Object sourceHandle -clike "*|$own.Common")
+            if($weapon.Count -ne 1 -or $detail.Count -ne 1 -or $weapon[0].detailsId -ne $detail[0].detailsId -or
+               $weapon[0].itemCount -ne 1 -or $weapon[0].bStashed -or $selected.Count -ne 1 -or
+               (($slot -ceq "$work\$Base\Slot_0.json" -or $seat -eq 'Guest') -and
+                  $selected[0].equippedSlotIds[1] -ne $weapon[0].slotId)){
+                throw "Saved weapon and equipped research slot differ for $seat"
+            }
+            if($seen[$character.GUID] -cne $seat -or $projects["Research.Weapon.$own"] -ne 1 -or
+               $projects.Contains("Research.Weapon.$peer") -or $keys["Type.Item.Weapon.$own"] -ne 1 -or
+               $keys.Contains("Type.Item.Weapon.$peer") -or
+               @($items | Where-Object sourceHandle -clike "*|$peer.*").Count){
+                throw "Unexpected items, research or access for $seat"
+            }
+        }
+        "PASS $seat banked only $own, its research and unlock and kept them on the next Outskirts visit."
+    }
 }

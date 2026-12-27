@@ -17,7 +17,7 @@ function Home.loadout(pc)
     if nextSlot~=-1 then
         second=bag:GetItemInstance(nextSlot)
         if not valid(second) or not same(inv:GetSecondaryWeapon(),second) then return end
-        id=({BP_HandCannon_Light_C=1,BP_HandCannon_Heavy_C=2})[second:GetClass():GetFName():ToString()]
+        id=require("NativeEquipment").secondary[second:GetClass():GetFName():ToString()]
         if not id then return end
     end
     local gun=b:GetWeapon()
@@ -73,7 +73,7 @@ function Home.cards(dir,token)
 end
 function Home.parseCards(text,token)
     assert(text and text:sub(1,33)==token.." ","wrong character session")
-    local current,a,b,c,gear=text:sub(34):match("^([123]),(%-?%d+),(%-?%d+),(%-?%d+) ([012][012][012])!$")
+    local current,a,b,c,gear=text:sub(34):match("^([123]),(%-?%d+),(%-?%d+),(%-?%d+) ([0-4][0-4][0-4])!$")
     local cards={tonumber(a),tonumber(b),tonumber(c)}
     current=tonumber(current)
     assert(current and #cards==3 and cards[current]>0,"missing active character")
@@ -413,6 +413,8 @@ function Home.new(host,log,current,cards,shortcuts)
         local secondary=cards.gear and cards.gear[selected]
         if secondary==1 then label=label.."    + LIGHT" end
         if secondary==2 then label=label.."    + HEAVY" end
+        if secondary==3 then label=label.."    + MEDIUM SHOTGUN" end
+        if secondary==4 then label=label.."    + HEAVY AUTO RIFLE" end
         return "F4    /    CHARACTER "..selected.."    "..label
     end
     local destination=shortcuts and 1 or 0
@@ -548,7 +550,7 @@ function Home.new(host,log,current,cards,shortcuts)
         if locked then return "PREPARING EXPEDITION" end
         if id==0 then
             if showGear then
-                return "CHECK WEAPONS    /    1 STARTER    2 LIGHT, HEAVY OR EMPTY    3 EMPTY"
+                return "CHECK WEAPONS    /    1 STARTER    2 SUPPORTED GUN OR EMPTY    3 EMPTY"
             end
             if showPreview then
                 return preview().."\n"..(host and "USE THE EXPEDITION PORTAL" or "HOST CHOOSES THE EXPEDITION")

@@ -17,9 +17,9 @@ local function getReserve(gun)
     end)
     if n==1 then return a end
 end
--- Only use the server's actual held slot. The two hand cannons can
+-- Only use the server's actual held slot. Two equipped guns can
 -- both have ammo attributes while a draw or a reload is still pending.
-local ids={BP_HandCannon_Medium_C=1,BP_HandCannon_Light_C=2,BP_HandCannon_Heavy_C=3}
+local ids=require("NativeEquipment").ids
 local function held(b,packet,out)
     local gun=b:GetWeapon()
     if not valid(gun) or not same(gun:GetOwner(),b) or not same(gun.MyPawn,b)
@@ -32,7 +32,7 @@ local function held(b,packet,out)
     if slot==0 and not same(inv:GetPrimaryWeapon(),gun) or slot==1 and not same(inv:GetSecondaryWeapon(),gun) then return end
     return gun
 end
--- A standard pickup feeds both equipped hand cannons in the native
+-- A standard pickup feeds both equipped weapons in the native
 -- game. Only include an actual second actor in the same guest's bag.
 -- Never look up an unequipped item, spawn a gun or refill a magazine.
 local function stored(b,gun)
@@ -242,7 +242,7 @@ function Ammo.new(role,gs,ue,log)
     local choices=Manifest.new(role,gs,log)
     local drops=role=="host" and host(log,choices) or guest(gs,ue,log)
     return function(pc,b,out,packet,now)
-        choices.update(pc,role=="host" and out or packet,now)
+        choices.update(pc,role=="host" and out or packet,now,b,out,packet)
         drops(pc,b,out,packet,now)
     end
 end

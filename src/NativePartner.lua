@@ -24,9 +24,9 @@ local function dress(b,log)
     log("partner model "..name(m.SkeletalMesh).." "..name(kind))
     return true
 end
--- The remote owner's hand cannon exists on the guest even when GetWeapon
+-- The remote owner's weapon exists on the guest even when GetWeapon
 -- is empty. Match both ownership links. Do not edit the inventory or equip it.
-local variants={"BP_HandCannon_Medium_C","BP_HandCannon_Light_C","BP_HandCannon_Heavy_C"}
+local variants=require("NativeEquipment").classes
 local function findGun(b,variant)
     local gun
     for _,g in ipairs(FindAllOf(variants[variant]) or {}) do

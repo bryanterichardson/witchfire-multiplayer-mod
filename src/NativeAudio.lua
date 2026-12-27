@@ -29,7 +29,7 @@ local function character(b,log,label)
     if not valid(h.DataTable) or not h.DataTable:GetFullName():find("DataTable /Game/Audio/",1,true) then return end
     populate(b,"CharacterSoundData",h.DataTable,h.RowName:ToString(),log,label)
 end
-local weapons={BP_HandCannon_Medium_C="Medium",BP_HandCannon_Light_C="Light",BP_HandCannon_Heavy_C="Heavy"}
+local weapons=require("NativeEquipment").rows
 local function weapon(b,log)
     local g=b:GetWeapon()
     if not valid(g) or not same(g.MyPawn,b) or not same(g:GetOwner(),b) or g:HasAuthority()
@@ -39,7 +39,7 @@ local function weapon(b,log)
     local kind=weapons[g:GetClass():GetFName():ToString()]
     if not kind then return end
     local dt=StaticFindObject("/Game/Gameplay/Weapons/Data/WeaponSoundData.WeaponSoundData")
-    populate(g,"WeaponSoundData",dt,"HandCannon."..kind,log,"weapon")
+    populate(g,"WeaponSoundData",dt,kind,log,"weapon")
 end
 function Audio.new(role,gs,log)
     if role~="guest" then return end

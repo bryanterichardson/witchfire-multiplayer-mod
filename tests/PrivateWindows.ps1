@@ -5,10 +5,11 @@ param([ValidatePattern('^[0-9a-f]{32}$')][string]$Build,
     [ValidateSet('Outer','Worker','Check')][string]$Mode='Outer',
     [ValidatePattern('^VillageTrial_[0-9a-f]{32}$')][string]$Name,
     [ValidateRange(50,1280)][int]$Seconds=115,
-    [ValidateSet('None','Host','Guest')][string]$Starter='None',[switch]$Matching,[switch]$Reverse,[switch]$Equipment,[switch]$Combat,[switch]$DelayDraw,[switch]$FinishDrawn,[switch]$Pickup,[switch]$HeldFire,
-    [switch]$Choices,[switch]$Gap,[ValidateSet(3,12,30,50)][int]$GapSeconds=3,[switch]$Watch,[ValidateSet('None','Campaign','Station','GuestNote','Journey','RoundTrip','Chart','GuestChart','Ascension','Home','Loot','Hunt','Gear','Base','Discard','Level','Spend')][string]$Route='None',
+    [ValidateSet('None','Host','Guest')][string]$Starter='None',[switch]$Matching,[switch]$Reverse,[switch]$Equipment,[switch]$Research,[switch]$NewGuns,[switch]$Passives,[switch]$Combat,[switch]$DelayDraw,[switch]$FinishDrawn,[switch]$Pickup,[switch]$HeldFire,[switch]$Target,[switch]$FinishTarget,[switch]$GuestFinish,
+    [switch]$Choices,[switch]$PassivePool,[switch]$Gap,[ValidateSet(3,12,30,50)][int]$GapSeconds=3,[switch]$Watch,[ValidateSet('None','Campaign','Station','GuestNote','Journey','RoundTrip','Chart','GuestChart','Ascension','Home','Loot','Hunt','Gear','Base','Discard','Level','Spend')][string]$Route='None',
     [switch]$LevelHost,[switch]$Island,
     [ValidatePattern('^[0-9a-f]{32},[0-9a-f]{32}$')][string]$LevelSource,
+    [ValidatePattern('^[0-9a-f]{32},[0-9a-f]{32}$')][string]$ClaimSource,
     [ValidatePattern('^[0-9a-f]{32}$')][string]$Prior)
 $ErrorActionPreference='Stop'
 if($Route -eq 'Campaign' -and ($Island -or $LevelSource -or $LevelHost -or $Prior -or $Seconds -lt 125 -or $Seconds -gt 180)){
@@ -17,11 +18,20 @@ if($Route -eq 'Campaign' -and ($Island -or $LevelSource -or $LevelHost -or $Prio
 if($Route -in 'Station','GuestNote','Journey','RoundTrip','Chart','GuestChart','Ascension' -and ($Island -or $LevelSource -or $LevelHost -or $Prior -or $Seconds -gt 100)){
     throw 'Use a fresh station trial with 60 seconds of play.'
 }
+if($Passives -and !$NewGuns){throw 'Use Passives in a fresh NewGuns trial'}
+if($NewGuns -and ($Route -ne 'Gear' -or $Target -or $Starter -ne 'None' -or $Prior -or $Matching -or $HeldFire)){throw 'Use NewGuns with a fresh distinct Gear trial'}
+if($ClaimSource -and ($Route -ne 'Journey' -or $Research -or $Equipment)){throw 'Use ClaimSource with Journey and two completed research projects'}
+if($Research -and ($Route -ne 'RoundTrip' -or $Equipment -or $Prior)){throw 'Use Research on a fresh RoundTrip without equipment'}
 if($Matching -and ($Starter -ne 'None' -or $Route -ne 'Gear' -or $Prior -or $FinishDrawn)){
     throw 'Use Matching for a fresh Gear test with two secondaries.'
 }
 if($Starter -ne 'None' -and ($Route -ne 'Gear' -or $Prior -or $FinishDrawn -or $DelayDraw)){
     throw 'Use Starter with a fresh Gear test and a normal return to primary.'
+}
+if($GuestFinish -and (!$FinishTarget -or !$Reverse)){throw 'Use GuestFinish with FinishTarget and Reverse for the Heavy guest'}
+if($FinishTarget -and !$Target){throw 'Use FinishTarget with the two-weapon Target exercise'}
+if($Target -and ($Route -ne 'Gear' -or !$Combat -or $Seconds -lt 110 -or $DelayDraw -or $Matching -or $Starter -ne 'None' -or $FinishDrawn)){
+    throw 'Use Target only with a fresh Gear -Combat test and at least 110 seconds'
 }
 if($HeldFire -and ($Route -ne 'Gear' -or !$FinishDrawn -or $Pickup -or $Seconds -lt 151)){
     throw 'Use HeldFire in a Gear drill with FinishDrawn, no pickup and 156 seconds.'
@@ -39,6 +49,7 @@ if($Route -ne 'None' -and ($Watch -or $Choices -or ($Gap -and !$combined) -or !$
 if($Route -eq 'Loot' -and $Seconds -lt 100){throw 'Use 110 seconds for loot and extraction'}
 if($Watch -and ($Seconds -lt 1250 -or $Gap -or $Choices)){throw 'Use a standalone 1265 second endurance trial'}
 if($Gap -and !$combined -and ($Choices -or $Seconds -lt 145 -or $Seconds -ge 1250)){throw 'Use 155 seconds and no choices for the gap exercise'}
+if($PassivePool -and !$Choices){throw 'PassivePool requires the isolated two-crystal exercise'}
 if($Choices -and ($Seconds -lt 170 -or $Seconds -ge 1250)){throw 'Use 176 seconds for the Arcana exercise'}
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
 Add-Type -Path .\tests\TrialWindow.cs,.\src\Guard.cs,.\src\WindowWatch.cs,.\tests\AimPress.cs
@@ -60,18 +71,26 @@ try{
     $cmd.Arguments+=' -Route '+$Route
     if($Island){$cmd.Arguments+=' -Island'}
     if($LevelHost){$cmd.Arguments+=' -LevelHost'}
+    if($ClaimSource){$cmd.Arguments+=' -ClaimSource '+$ClaimSource}
     if($LevelSource){$cmd.Arguments+=' -LevelSource '+$LevelSource}
     if($Matching){$cmd.Arguments+=' -Matching'}
     $cmd.Arguments+=' -Starter '+$Starter
     if($Reverse){$cmd.Arguments+=' -Reverse'}
+    if($Target){$cmd.Arguments+=' -Target'}
+    if($FinishTarget){$cmd.Arguments+=' -FinishTarget'}
+    if($GuestFinish){$cmd.Arguments+=' -GuestFinish'}
     if($HeldFire){$cmd.Arguments+=' -HeldFire'}
     if($Pickup){$cmd.Arguments+=' -Pickup'}
     if($FinishDrawn){$cmd.Arguments+=' -FinishDrawn'}
     if($DelayDraw){$cmd.Arguments+=' -DelayDraw'}
     if($Combat){$cmd.Arguments+=' -Combat'}
+    if($Passives){$cmd.Arguments+=' -Passives'}
+    if($NewGuns){$cmd.Arguments+=' -NewGuns'}
+    if($Research){$cmd.Arguments+=' -Research'}
     if($Equipment){$cmd.Arguments+=' -Equipment'}
     if($Prior){$cmd.Arguments+=' -Prior '+$Prior}
     if($Build){$cmd.Arguments+=' -Build '+$Build}
+    if($PassivePool){$cmd.Arguments+=' -PassivePool'}
     if($Choices){$cmd.Arguments+=' -Choices'}
     if($Gap){$cmd.Arguments+=' -Gap -GapSeconds '+$GapSeconds}
     if($Watch){$cmd.Arguments+=' -Watch'}
@@ -102,6 +121,10 @@ try{
     $start.WorkingDirectory=$client
     $start.Arguments='"'+$client+'\Village.dll" local '+$Seconds
     $start.Environment['WITCHFIRE_TRIAL_DESKTOP']=$Name
+    $start.Environment['WITCHFIRE_TRIAL_POOL']=if($PassivePool){'1'}else{'0'}
+    $start.Environment['WITCHFIRE_TRIAL_PASSIVES']=if($Passives){'1'}else{'0'}
+    $start.Environment['WITCHFIRE_TRIAL_GUNS']=if($NewGuns){'1'}else{'0'}
+    $start.Environment['WITCHFIRE_TRIAL_RESEARCH']=if($Research -or $ClaimSource){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_MATCHING']=if($Matching){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_STARTER']=$Starter
     $start.Environment['WITCHFIRE_TRIAL_REVERSE']=if(($Route -eq 'Gear' -or $Equipment) -and $Reverse){'1'}else{'0'}
@@ -109,9 +132,10 @@ try{
     $start.Environment['WITCHFIRE_TRIAL_CAMPAIGN']=if($Route -in 'Campaign','Station','GuestNote','Journey','RoundTrip','Chart','GuestChart','Ascension'){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_SHORTCUTS']=if($Route -eq 'Campaign'){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_ISLAND']=if($Island){'1'}else{'0'}
-    $start.Environment['WITCHFIRE_TRIAL_SHARE']=if($Route -eq 'Hunt'){'1'}else{'0'}
+    $start.Environment['WITCHFIRE_TRIAL_SHARE']=if($Route -eq 'Hunt' -or $FinishTarget){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_LEVEL_HOST']=if($LevelHost){'1'}else{'0'}
-    $start.Environment['WITCHFIRE_TRIAL_LEVEL_SOURCE']=if($LevelSource){$LevelSource}else{''}
+    $start.Environment['WITCHFIRE_TRIAL_CLAIMS']=if($ClaimSource){'1'}else{'0'}
+    $start.Environment['WITCHFIRE_TRIAL_LEVEL_SOURCE']=if($ClaimSource){$ClaimSource}elseif($LevelSource){$LevelSource}else{''}
     $start.Environment['WITCHFIRE_TRIAL_LEVEL']=if($Route -eq 'Level'){'1'}elseif($Route -eq 'Spend'){'earned'}elseif($Route -eq 'Ascension'){'paired'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_BASE']=if($personal){'1'}else{'0'}
     $start.Environment['WITCHFIRE_TRIAL_PRIOR']=if($Prior){$Prior}else{''}
@@ -234,7 +258,17 @@ try{
                         $binding=Get-Content -LiteralPath $log -Tail 25 | Where-Object {$_ -cmatch ' station binding [EF](,|$)'} | Select-Object -Last 1
                     }until($binding)
                     if($binding -cnotmatch ' station binding ([EF])'){throw 'Unknown station input'}
-                    Send-ExitInput Host $false $false ('Interaction'+$Matches[1])
+                    $stationKey=$Matches[1]
+                    if($ClaimSource){
+                        foreach($side in 'Host','Guest'){
+                            $journal="$saved\$side\Witchfire\Saved\Party.log"
+                            while(!(Select-String -LiteralPath $journal -Pattern 'study claim .* recorded=true duplicate=false' -Quiet)){
+                                if($clientProcess.HasExited -or [DateTime]::UtcNow -gt $until){throw "Missing $side claim"}
+                                Start-Sleep -Milliseconds 220
+                            }
+                        }
+                    }
+                    Send-ExitInput Host $false $false ('Interaction'+$stationKey)
                     $until=[DateTime]::UtcNow.AddSeconds(12)
                     while(!(Select-String -LiteralPath $log -Pattern 'station choice [0-9]+ permitted=' -Quiet)){
                         if($clientProcess.HasExited -or [DateTime]::UtcNow -gt $until){throw 'No native selector'}
@@ -355,11 +389,88 @@ try{
                         $journal="$saved\$seat\Witchfire\Saved\Party.log"
                         [WitchfireCoop.Guard]::Direct($journal)
                         $line=Get-Content -LiteralPath $journal | Where-Object {$_ -match "gear $view index="} | Select-Object -Last 1
-                        if(!$line -or $line -notmatch "gear $view index=$slot .* held=BP_HandCannon_(Light|Heavy|Medium)_C/([1-9]\d*)(?:\.0+)?/([1-9]\d*)(?:\.0+)?/[1-9]\d*/[1-9]\d* "){
+                        if(!$line -or $line -notmatch "gear $view index=$slot .* held=BP_(HandCannon_Light|HandCannon_Heavy|HandCannon_Medium|Shotgun_Medium|AutoRifle_Heavy)_C/([1-9]\d*)(?:\.0+)?/([1-9]\d*)(?:\.0+)?/[1-9]\d*/[1-9]\d* "){
                             throw "Cannot confirm $seat $view weapon before input"
                         }
-                        if(($slot -eq 0) -ne ($Matches[1] -eq 'Medium')){throw 'Wrong held weapon'}
-                        "$($Matches[1]) $($Matches[2]) $($Matches[3])"
+                        $gun=$Matches[1]
+                        $clip,$total=$Matches[2],$Matches[3]
+                        if(($slot -eq 0) -ne ($gun -eq 'HandCannon_Medium')){throw 'Wrong held weapon'}
+                        if($slot -and $NewGuns.IsPresent -ne ($gun -in 'Shotgun_Medium','AutoRifle_Heavy')){throw 'Unexpected weapon family'}
+                        "$($gun -replace '^HandCannon_','') $clip $total"
+                    }
+                    function Invoke-TargetPair {
+                        foreach($side in 'Host','Guest'){
+                            $path="$saved\$side\Witchfire\Saved\geartarget.local"
+                            [WitchfireCoop.Guard]::Direct($path)
+                            [IO.File]::Copy("$saved\native.run",$path)
+                        }
+                        $ids=@{}
+                        function Wait-Target([double]$before,[int]$seconds=3){
+                            $timer=[Diagnostics.Stopwatch]::StartNew()
+                            do {
+                                $values=@{}
+                                foreach($side in 'Host','Guest'){
+                                    $journal="$saved\$side\Witchfire\Saved\Party.log"
+                                    [WitchfireCoop.Guard]::Direct($journal)
+                                    $lines=Get-Content -LiteralPath $journal -Tail 220
+                                    if($lines -match 'gear error|native error|gear target released'){throw 'Target drill interrupted'}
+                                    $latest=$lines -match ' gear target ' | Select-Object -Last 1
+                                    if(!$latest -or $latest -cnotmatch ' gear target ((\w+)_\d+) clear=(true|false) hp=([\d.]+)$'){continue}
+                                    if($ids[$side] -and $ids[$side] -cne $Matches[1]){throw "Changed target on $side"}
+                                    if($ids['class'] -and $ids['class'] -cne $Matches[2]){throw 'Different enemy classes'}
+                                    $ids[$side]=$Matches[1]
+                                    $ids['class']=$Matches[2]
+                                    $value=[double]::Parse($Matches[4],[cultureinfo]::InvariantCulture)
+                                    if($value -eq 0 -or $Matches[3] -ceq 'true'){$values[$side]=$value}
+                                }
+                                if($values.Count -eq 2 -and $values.Host -eq $values.Guest -and $values.Host -lt $before){return $values.Host}
+                                Start-Sleep -Milliseconds 100
+                            }while($timer.Elapsed.TotalSeconds -lt $seconds)
+                            throw "No matching enemy health change from $before"
+                        }
+                        try{
+                            $hp=Wait-Target ([double]::MaxValue) 10
+                            $order=if($Reverse){'Host','Guest'}else{'Guest','Host'}
+                            # Choose who opens the drill using the earlier
+                            # 25 and 38 damage observations. Real hits can
+                            # differ. Always verify the actual final input.
+                            if($GuestFinish -and $hp%63 -gt 0 -and $hp%63 -le 25){
+                                $order='Guest','Host'
+                            }
+                            $round=0
+                            if($FinishTarget){$order=$order*3}
+                            foreach($seat in $order){
+                                if($hp -le 0 -and $round -ge 2){break}
+                                if($hp -le 0){throw 'Enemy unavailable before both shots'}
+                                Start-Sleep -Milliseconds 700
+                                if((Wait-Target ([double]::MaxValue)) -ne $hp){throw 'Target health changed before input'}
+                                $untouched=if($seat -eq 'Host'){'other'}else{'own'}
+                                $view=if($seat -eq 'Host'){'own'}else{'other'}
+                                $other=Read-Weapon Host $untouched 1
+                                $before=Read-Weapon Host $view 1
+                                if($before -cne (Read-Weapon $seat own 1)){throw 'Unconfirmed shot owner'}
+                                Send-ExitInput $seat $false $false Single
+                                $next=Wait-Target $hp
+                                Start-Sleep -Milliseconds 600
+                                $after=Read-Weapon Host $view 1
+                                $gun,$clip,$total=$before.Split(' ')
+                                if($after -cne "$gun $([int]$clip-1) $([int]$total-1)" -or $after -cne (Read-Weapon $seat own 1) -or
+                                    $other -cne (Read-Weapon Host $untouched 1)){throw 'Unconfirmed ammo delta'}
+                                "PASS $seat $gun fired one round. Both views saw $($ids['class']) $hp to $next. Partner ammo stable."
+                                $round++
+                                $evidence="$saved\target.log"
+                                [WitchfireCoop.Guard]::Direct($evidence)
+                                "$seat $gun $hp $next" | Add-Content -LiteralPath $evidence
+                                $hp=$next
+                            }
+                            if($FinishTarget -and $hp -gt 0){throw 'Target survived six verified hits'}
+                        }finally{
+                            foreach($side in 'Host','Guest'){
+                                $path="$saved\$side\Witchfire\Saved\targetdone.local"
+                                [WitchfireCoop.Guard]::Direct($path)
+                                [IO.File]::Copy("$saved\native.run",$path)
+                            }
+                        }
                     }
                     foreach($slot in 1,0){
                         $draw=if($slot){'Secondary'}else{'Primary'}
@@ -375,6 +486,11 @@ try{
                                     throw 'Client and authority weapons disagree'
                                 }
                             }
+                            if($Target -and $slot -and $action -eq 'Single'){
+                                Invoke-TargetPair
+                                Start-Sleep -Seconds 2
+                                continue
+                            }
                             foreach($role in 'Host','Guest'){
                                 if($role -eq $Starter -and $action -notin 'Single','Reload'){continue}
                                 Send-ExitInput $role $false $false $action
@@ -384,8 +500,8 @@ try{
                                 $before=Read-Weapon Guest own 1
                                 $trace="$saved\Guest\Witchfire\Saved\Party.log"
                                 if($before -cne (Read-Weapon Host other 1) -or
-                                   !(Select-String -Quiet -LiteralPath $trace -Pattern 'equipment waiting for draw [23]') -or
-                                   (Select-String -Quiet -LiteralPath $trace -Pattern 'equipment input ready [23]')){
+                                   !(Select-String -Quiet -LiteralPath $trace -Pattern 'equipment waiting for draw [2-5]') -or
+                                   (Select-String -Quiet -LiteralPath $trace -Pattern 'equipment input ready [2-5]')){
                                     throw 'No verified delay with a matching weapon'
                                 }
                                 Send-ExitInput Guest $false $false Single
@@ -516,6 +632,6 @@ try{
         }
         'PASS confirmed personal secondary still drawn at F7 and new character revision selected.'
     }
-    if($Route -eq 'Journey'){& "$PSScriptRoot\CheckPortalPair.ps1" -Build $Build -Base $first -Field $run -Equipment:$Equipment -Reverse:$Reverse}
-    if($Route -eq 'RoundTrip'){& "$PSScriptRoot\CheckPortalPair.ps1" -Build $Build -Base $first -Field $run -Regroup $regroup -Equipment:$Equipment -Reverse:$Reverse}
+    if($Route -eq 'Journey'){& "$PSScriptRoot\CheckPortalPair.ps1" -Build $Build -Base $first -Field $run -Equipment:$Equipment -Reverse:$Reverse -Claims:([bool]$ClaimSource)}
+    if($Route -eq 'RoundTrip'){& "$PSScriptRoot\CheckPortalPair.ps1" -Build $Build -Base $first -Field $run -Regroup $regroup -Equipment:$Equipment -Reverse:$Reverse -Research:$Research}
 }finally{if($desk){$desk.Dispose()}}

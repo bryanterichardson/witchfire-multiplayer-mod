@@ -60,7 +60,7 @@ internal static class Village {
                 Console.WriteLine("  J   Join a friend       Enter their code");
                 Console.WriteLine("  B   Visit the Hermitorium alone with your co-op character");
                 if(!Path.Exists(Path.Combine(Root,"profiles")))
-                    Console.WriteLine("  I   Copy my co-op characters from v0.2.1 or v0.3.0");
+                    Console.WriteLine("  I   Copy my co-op characters from v0.2.1, v0.3.0 or v0.4.0");
                 Console.WriteLine("\n  C   Check game and character     R   Recover files     Q   Quit");
             }
             Console.Write("Choose a letter  ");
@@ -222,7 +222,7 @@ internal static class Village {
         }
         if(mode!="local") Console.WriteLine(CoopRevision.Describe(profiles[mode=="host" ? "Host" : "Guest"]));
         if(mode!="local" && !Characters.ReadyForParty(profiles.Values.Single()))
-            throw new IOException("Choose B to edit your character. Keep the starting hand cannon in slot one. Slot two can hold a common Light or Heavy hand cannon. Leave the demonic slot empty and save with F7.");
+            throw new IOException("Choose B to edit your character. Keep the starting hand cannon in slot one. Slot two can hold a common Light or Heavy hand cannon, Medium Shotgun or Heavy Auto Rifle. Leave the demonic slot empty and save with F7.");
         bool campaign=mode!="local";
 #if TRIAL_WINDOWS
         if(mode=="local") campaign=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_CAMPAIGN")=="1";

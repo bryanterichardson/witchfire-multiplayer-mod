@@ -76,7 +76,8 @@ function Manifest.new(role,gs,log)
     local hint=require("Prompt").new(log,true)
     local key={KeyName=FName("F6")}
     local issued,delivered,untilTime,nextCheck,held=0,0,0,0,false
-    local owner
+    local owner,picker
+    local paid=0
     local function receive(ctx,text,kind)
         if not owner or kind:get():ToString()~="VillageArcana" or ctx:get():GetAddress()~=owner then return end
         local v=text:get()
@@ -117,6 +118,7 @@ function Manifest.new(role,gs,log)
                 and same(pc.Pawn:GetInventoryComponent():GetItemStorage(),bag) then
                 bag:RemoveItemFromStorage({DataTable=m.AddRowItemDataHandle.DataTable,RowName=FName(row)},1,3,0)
             end
+            if m:GetAddRowItemCount()==prev.stock-1 and current==paid+1 then picker,paid=m,current end
             log("manifest row "..current.." stock="..m:GetAddRowItemCount())
         end
         local function protect(fn)
@@ -127,8 +129,13 @@ function Manifest.new(role,gs,log)
         end
         RegisterHook("/Script/Astro2.DimensionBoosterManager:AddBoosterPickerSet",protect(before),protect(after))
     end
-    local function update(pc,state,now)
+    local sync=require("NativeArcana").new(role,log)
+    local function update(pc,state,now,peer,out,packet)
         owner=pc:GetAddress()
+        if sync and issued>0 and packet then
+            local ok,err=pcall(sync,pc,peer,out,packet,role=="guest" and paid or issued,now,picker)
+            if not ok then sync=nil log("arcana sync error "..tostring(err)) end
+        end
         local press=pc:IsInputKeyDown(key)
         local rising=press and not held
         held=press
