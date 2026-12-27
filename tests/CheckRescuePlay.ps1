@@ -1,8 +1,14 @@
-param([Parameter(Mandatory)][string]$Stage)
+param([Parameter(Mandatory)][string]$Stage,[switch]$PausedJoin)
 $ErrorActionPreference='Stop'
 & "$PSScriptRoot\CheckNativeAim.ps1" -Stage $Stage
 $Stage=(Resolve-Path -LiteralPath $Stage).Path
 $inputs=Get-Content -LiteralPath "$Stage\input.log"
+$guestActions=Get-Content -LiteralPath "$Stage\Guest\Witchfire\Saved\Party.log"
+if(!($inputs -match ' Guest Melee$') -or ($guestActions -match 'actions unavailable|actions missing') -or
+   (($guestActions -join ' ') -notmatch 'fixture punch .*fixture melee returned weapon intact .* sights samples=')){
+    throw 'No normal guest punch, intact weapon return and subsequent aim'
+}
+'PASS guest middle-mouse punch, re-equip with unchanged ammo, and both aim attempts.'
 foreach($role in 'Host','Guest'){
     $log=Get-Content -LiteralPath "$Stage\$role\Witchfire\Saved\Party.log"
     if(!($log -match ' teammate cues ready') -or ($log -match 'rescue stopped|fixture failed|feedback unavailable|partner display unavailable') -or
@@ -16,6 +22,13 @@ foreach($role in 'Host','Guest'){
     "PASS $role spectated, returned to their own camera and saw the team wipe."
 }
 $log=Get-Content -LiteralPath "$Stage\Host\Witchfire\Saved\Party.log"
+if($PausedJoin){
+    $ordered=($log -match '^.{9}(menu paused|control new isolated input|ready Play )') -join ' '
+    if($ordered -notmatch 'menu paused .*control new isolated input .*ready Play '){
+        throw 'Host did not pause before remote input creation and reach play'
+    }
+    'PASS Host paused during guest login and both players reached play.'
+}
 if(@($log -match 'rescue interrupted').Count -lt 2 -or @($log -match 'rescue complete').Count -ne 2){
     throw 'Expected two interruptions and two successful rescues'
 }

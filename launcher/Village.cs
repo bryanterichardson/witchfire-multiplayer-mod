@@ -19,7 +19,8 @@ internal static class Village {
     internal static readonly string Preset = Path.Combine(Root,"starter.json");
     internal static readonly string Archive = Path.Combine(Root,"downloads","UE4SS_v4.0.0.zip");
     internal const string LoaderHash = "251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45";
-    static readonly string Store = Path.Combine(Root,"profiles","native-starter");
+    internal static readonly Roster Personal = new(Path.Combine(Root,"profiles","native-starter"));
+    static string Store => Personal.Selected;
     internal static volatile bool Cancelled;
 
     static int Main(string[] args) {
@@ -44,9 +45,9 @@ internal static class Village {
     }
 
     static void Menu() {
-        Console.WriteLine("WITCHFIRE    /    Village co-op");
+        Console.WriteLine($"WITCHFIRE    /    Two-player co-op    v{BuildData.Version}");
         Console.WriteLine("Open Steam on both PCs and leave Witchfire closed.");
-        Console.WriteLine("Your co-op character and gear are set up automatically. Visits save no progress.");
+        Console.WriteLine("Meet at the Hermitorium. Choose expeditions there. Kill rewards are shared.");
         while (true) {
             Cancelled = false;
             Console.WriteLine();
@@ -55,9 +56,12 @@ internal static class Village {
                 Console.WriteLine("A previous session needs cleanup. Close Witchfire first.");
                 Console.WriteLine("  R   Recover     Q   Quit");
             } else {
-                Console.WriteLine("  H   Host a friend       Get a private code");
+                Console.WriteLine("  H   Host a campaign     Invite one Steam friend");
                 Console.WriteLine("  J   Join a friend       Enter their code");
-                Console.WriteLine("\n  C   Check installation     R   Recover     Q   Quit");
+                Console.WriteLine("  B   Visit the Hermitorium alone with your co-op character");
+                if(!Path.Exists(Path.Combine(Root,"profiles")))
+                    Console.WriteLine("  I   Copy my co-op characters from v0.2.1 or v0.3.0");
+                Console.WriteLine("\n  C   Check game and character     R   Recover files     Q   Quit");
             }
             Console.Write("Choose a letter  ");
             string choice = Console.ReadLine()?.Trim().ToUpperInvariant();
@@ -65,6 +69,7 @@ internal static class Village {
             if (choice == "") continue;
             string action = choice switch {
                 "H" or "HOST" or "3" => "host", "J" or "JOIN" or "4" => "join",
+                "B" or "BASE" => "base", "I" or "IMPORT" => "import",
                 "C" or "CHECK" or "1" => "check", "R" or "RECOVER" or "5" => "recover", _ => null };
             if (pending && action != "recover") { Console.WriteLine("Recover this session first with R."); continue; }
             if (action == null) { Console.WriteLine("Choose one of the letters shown above."); continue; }
@@ -96,11 +101,11 @@ internal static class Village {
         return Guard.Hash(Assembly.GetExecutingAssembly().Location);
     }
     static void Run(string mode,int limit) {
-        if (mode is not ("check" or "recover" or "host" or "join" or "setup" or "local" or "verify"))
+        if (mode is not ("check" or "recover" or "host" or "join" or "setup" or "local" or "verify" or "base" or "import"))
             throw new ArgumentException("Unknown command.");
         Guard.Direct(Record);
         if (mode == "verify") {
-            Console.WriteLine("Verified private client " + VerifyFiles()[..12]);
+            Console.WriteLine("Verified co-op v" + BuildData.Version + "   /   Native client " + VerifyFiles()[..12]);
             return;
         }
         if (mode == "setup") {
@@ -110,6 +115,11 @@ internal static class Village {
             return;
         }
         if (File.Exists(Record) && mode != "recover") throw new IOException("Choose R to recover first.");
+        if (mode == "import") {
+            VerifyFiles();
+            RosterCopy.Prompt();
+            return;
+        }
         if (mode == "join") {
             Console.Write("Private code from your friend (Enter to go back)  ");
             string code = Console.ReadLine()?.Trim();
@@ -119,7 +129,7 @@ internal static class Village {
         } else Play(mode,null,limit);
     }
 
-    static void Play(string mode,string code,int limit) {
+    static void Play(string mode,string code,int limit,bool share=false,bool island=false) {
         string apps = FindSteamApps();
         string exe = Guard.Check(apps);
         Deployment.Quiet();
@@ -135,28 +145,89 @@ internal static class Village {
         if (mode=="recover") { Console.WriteLine("Nothing to recover."); return; }
         string revision = VerifyFiles();
         SteamApi.CheckLibrary(apps);
-        Console.WriteLine($"Witchfire build {Guard.Build}   /   Native client {revision[..12]}");
+        Console.WriteLine($"Witchfire build {Guard.Build}   /   Co-op v{BuildData.Version}   /   Native client {revision[..12]}");
         if (mode=="check") {
-            bool ready = Characters.Get(Store,Preset,false)!=null;
+            string selected = Characters.Get(Store,Preset,false);
             Console.WriteLine("Game, loader, Steam library and native files verified. Networking has not started.");
-            Console.WriteLine(ready ? "Your co-op character is ready." : "Host or Join will create your co-op character automatically.");
+            Console.WriteLine(selected!=null ? CoopRevision.Describe(selected) : "Host or Join will create your co-op character automatically.");
             return;
         }
         if (Console.IsInputRedirected && mode!="local") throw new IOException("Open Play.cmd in an interactive window to play.");
         if (Process.GetProcessesByName("steam").Length==0) throw new IOException("Open Steam first and sign in.");
-        if (mode!="join" && IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(p=>p.Port==17777))
+        if ((mode=="host" || mode=="local") && IPGlobalProperties.GetIPGlobalProperties().GetActiveUdpListeners().Any(p=>p.Port==17777))
             throw new IOException("Local game port 17777 is in use.");
         var stage = new Deployment(exe,solo,Guid.NewGuid().ToString("N"));
         var profiles = new Dictionary<string,string>();
+        bool trialBase=false;
+#if TRIAL_WINDOWS
+        trialBase=mode=="local" && Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_BASE")=="1";
+#endif
+        if (mode=="base") {
+            Hermitorium.Run(stage,Store,Preset,revision,false);
+            return;
+        }
         if (mode=="local") {
+            string rehearsal=stage.Token;
+            string template=Preset;
+#if TRIAL_WINDOWS
+            string prior=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_PRIOR");
+            if(!string.IsNullOrEmpty(prior)) {
+                if(!Guid.TryParseExact(prior,"N",out var key) || key.ToString("N")!=prior)
+                    throw new IOException("Invalid rehearsal ID.");
+                var path=Path.Combine(Lab,prior,"returned","party.owner");
+                Guard.Direct(path);
+                if(File.ReadAllText(path)!=prior) throw new IOException("Incomplete earlier rehearsal.");
+                rehearsal=prior;
+            }
+#endif
+            if(trialBase) {
+#if TRIAL_WINDOWS
+                if(Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_LEVEL")=="1") {
+                    if(rehearsal!=stage.Token) throw new IOException("Start the level trial with new characters.");
+                    string root=Path.Combine(Root,"work","quick-"+rehearsal);
+                    string file=TrialProfile.Fund(root,Preset);
+                    Hermitorium.Run(stage,Path.Combine(root,"Guest"),file,revision,true);
+                    return;
+                }
+#endif
+                Hermitorium.Run(stage,Path.Combine(Root,"work","quick-"+rehearsal,"Host"),
+                    rehearsal==stage.Token ? Preset : null,revision,true);
+                return;
+            }
+#if TRIAL_WINDOWS
+            if(Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_EQUIPMENT")=="1") {
+                if(rehearsal!=stage.Token) throw new IOException("Use an empty equipment rehearsal.");
+                TrialProfile.EquipPair(Path.Combine(Root,"work","quick-"+rehearsal),Preset,
+                    Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_REVERSE")=="1");
+            }
+            if(Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_LEVEL")=="paired") {
+                if(rehearsal!=stage.Token) throw new IOException("Start with disposable characters.");
+                template=TrialProfile.Fund(Path.Combine(Root,"work","quick-"+rehearsal),Preset,true);
+            }
+            island=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_ISLAND")=="1";
+            share=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_SHARE")=="1";
+            string source=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_LEVEL_SOURCE");
+            if(!string.IsNullOrEmpty(source)) {
+                if(rehearsal!=stage.Token) throw new IOException("Use a fresh paired test.");
+                TrialProfile.ReopenLevel(source,Path.Combine(Root,"work","quick-"+rehearsal));
+            }
+#endif
             foreach (string role in new[]{"Host","Guest"})
-                profiles[role]=Characters.Get(Path.Combine(Root,"work","quick-"+stage.Token,role),Preset,true);
+                profiles[role]=Characters.Get(Path.Combine(Root,"work","quick-"+rehearsal,role),template,rehearsal==stage.Token)
+                    ?? throw new IOException("Missing earlier rehearsal.");
             if (Characters.Id(profiles["Host"])==Characters.Id(profiles["Guest"])) throw new IOException("Duplicate local identities.");
         } else {
             profiles[mode=="host" ? "Host" : "Guest"]=Characters.Get(Store,Preset,true);
-            Console.WriteLine("Your co-op character is ready. Your solo character stays separate.");
+            Console.WriteLine("Your starting build is Forsaken. Use F4 at home to choose a character for the next expedition.");
         }
-        new Expedition(stage,profiles,limit).Run(apps,revision,code);
+        if(mode!="local") Console.WriteLine(CoopRevision.Describe(profiles[mode=="host" ? "Host" : "Guest"]));
+        if(mode!="local" && !Characters.ReadyForParty(profiles.Values.Single()))
+            throw new IOException("Choose B to edit your character. Keep the starting hand cannon in slot one. Slot two can hold a common Light or Heavy hand cannon. Leave the demonic slot empty and save with F7.");
+        bool campaign=mode!="local";
+#if TRIAL_WINDOWS
+        if(mode=="local") campaign=Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_CAMPAIGN")=="1";
+#endif
+        new Expedition(stage,profiles,limit,share,island,campaign).Run(apps,revision,code);
     }
 
     static string FindSteamApps() {

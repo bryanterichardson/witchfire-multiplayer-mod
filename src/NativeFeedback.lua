@@ -2,9 +2,12 @@
 -- sound table. These local effects cannot create hits, fire a gun or spend ammo.
 local Feedback={}
 local function valid(o) return o and o:IsValid() end
-local function play(gs,body,event,log)
-    local asset="A_HC_Medium_"..event.."_Cue"
-    local path="/Game/Characters/Weapons/HandCannon_Medium/SFX/"..asset.."."..asset
+local variants={BP_HandCannon_Medium_C="Medium",BP_HandCannon_Light_C="Light",BP_HandCannon_Heavy_C="Heavy"}
+local function play(gs,body,event,log,gun)
+    local kind=variants[gun:GetClass():GetFName():ToString()]
+    if not kind then return end
+    local asset="A_HC_"..kind.."_"..event.."_Cue"
+    local path="/Game/Characters/Weapons/HandCannon_"..kind.."/SFX/"..asset.."."..asset
     local clip=StaticFindObject(path)
     if not valid(clip) then return end
     local empty=CreateInvalidObject()
@@ -42,7 +45,7 @@ function Feedback.new(role,gs,log)
     local function update(pc,other,gun,out,packet,now)
         local b=pc.Pawn
         local g=b:GetWeapon()
-        if valid(g) and g:GetClass():GetFName():ToString()=="BP_HandCannon_Medium_C" then
+        if valid(g) and variants[g:GetClass():GetFName():ToString()] then
             local count=g:GetCurrentAmmoInClip()
             local busy=g:IsReloading()
             local total=g:GetCurrentAmmo(false)
@@ -55,11 +58,15 @@ function Feedback.new(role,gs,log)
                     local aim=pc:GetControlRotation()
                     out.shot=out.shot+1
                     out.yaw,out.pitch=aim.Yaw,(aim.Pitch+180)%360-180
-                    if not g:IsSoundDataLoaded() then play(gs,b,"FireNormal",log) end
+                    if not g:IsSoundDataLoaded() then play(gs,b,"FireNormal",log,g)
+                    elseif role=="guest" then log("shot native sound table "..#g.WeaponSoundData.Sounds) end
                 end
                 if busy~=reload and not g:IsSoundDataLoaded() then
-                    play(gs,b,busy and "Reload_Open" or "Reload_Close",log)
+                    play(gs,b,busy and "Reload_Open" or "Reload_Close",log,g)
                 end
+            end
+            if role=="guest" and old==g:GetAddress() and reload and not busy and g:IsSoundDataLoaded() then
+                log("reload native sound table "..#g.WeaponSoundData.Sounds)
             end
             old,oldCount,oldTotal,reload=g:GetAddress(),count,total,busy
         end
@@ -68,7 +75,7 @@ function Feedback.new(role,gs,log)
         received,lastTime=packet.shot,now
         -- Native host effects already fire for guest shots.
         if role=="guest" and fire and valid(gun) then
-            if not gun:IsSoundDataLoaded() then play(gs,other,"FireNormal",log) end
+            if not gun:IsSoundDataLoaded() then play(gs,other,"FireNormal",log,gun) end
             flash(gs,other,gun,packet,log)
         end
     end

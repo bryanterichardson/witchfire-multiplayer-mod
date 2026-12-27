@@ -26,9 +26,10 @@ local function dress(b,log)
 end
 -- The remote owner's hand cannon exists on the guest even when GetWeapon
 -- is empty. Match both ownership links. Do not edit the inventory or equip it.
-local function findGun(b)
+local variants={"BP_HandCannon_Medium_C","BP_HandCannon_Light_C","BP_HandCannon_Heavy_C"}
+local function findGun(b,variant)
     local gun
-    for _,g in ipairs(FindAllOf("BP_HandCannon_Medium_C") or {}) do
+    for _,g in ipairs(FindAllOf(variants[variant]) or {}) do
         if valid(g) and same(g:GetOwner(),b) and same(g.MyPawn,b) and valid(g.Mesh3P) then
             if gun then return end
             gun=g
@@ -48,8 +49,30 @@ local function mount(b,g,log)
     m:SetOwnerNoSee(false)
     m:SetHiddenInGame(false,false)
     m:SetVisibility(true,false)
-    log("partner hand cannon "..m:GetAttachSocketName():ToString())
+    log("partner hand cannon "..m:GetAttachSocketName():ToString().." "..name(g:GetClass()).." mesh="..name(m.SkeletalMesh))
     return true
+end
+-- Align the trigger with the middle of the moving index finger after
+-- orienting the barrel. Only translate this known third-person component.
+local trigger,index2,index3
+local function seatTrigger(m,b,measure)
+    if name(m.SkeletalMesh)~="HandCannon2" or name(b.Mesh.SkeletalMesh)~="SK_Preyer" then return end
+    trigger=trigger or FName("Trigga")
+    index2=index2 or FName("r_index2")
+    index3=index3 or FName("r_index3")
+    if not m:DoesSocketExist(trigger) or not b.Mesh:DoesSocketExist(index2) or not b.Mesh:DoesSocketExist(index3) then return end
+    local a,c=b.Mesh:GetSocketLocation(index2),b.Mesh:GetSocketLocation(index3)
+    local t=m:GetSocketLocation(trigger)
+    local root=m:K2_GetComponentLocation()
+    local anchor=b.Mesh:GetSocketLocation(grip)
+    local x,y,z=(a.X+c.X)/2,(a.Y+c.Y)/2,(a.Z+c.Z)/2
+    local dest={X=root.X+x-t.X,Y=root.Y+y-t.Y,Z=root.Z+z-t.Z}
+    if (dest.X-anchor.X)^2+(dest.Y-anchor.Y)^2+(dest.Z-anchor.Z)^2>18^2 then return end
+    m:K2_SetWorldLocation(dest,false,{},true)
+    if measure then
+        local p=m:GetSocketLocation(trigger)
+        return math.sqrt((x-p.X)^2+(y-p.Y)^2+(z-p.Z)^2)
+    end
 end
 local function orient(m,b,mathLib,packet)
     local axis=m:GetSocketRotation(muzzle)
@@ -114,11 +137,13 @@ local function animator(log)
 end
 function Partner.new(log)
     local id,attempts,fitted,gun,disabled,reported,tool
+    local measured,skipGrip,selected,retry
     local animate=animator(log)
     local function update(b,packet,state,now)
         if not valid(b) or b:IsLocallyControlled() or not valid(b.Mesh) or
             name(b:GetClass())~="BPDimensionPlayerCharacter_C" then return end
         if id~=b:GetAddress() then
+            measured,skipGrip,selected,retry=nil,nil,1,0
             id,attempts,fitted,gun,disabled,reported=b:GetAddress(),0,false,nil,false,false
         end
         if not fitted and attempts<6 then
@@ -127,11 +152,20 @@ function Partner.new(log)
             return
         end
         if not fitted then return end
+        local wanted=packet and packet.weapon or 0
+        if variants[wanted] and wanted~=selected then
+            if valid(gun) and same(gun.MyPawn,b) and same(gun:GetOwner(),b) and valid(gun.Mesh3P) then
+                gun.Mesh3P:SetHiddenInGame(true,false)
+            end
+            gun,selected,attempts,retry=nil,wanted,0,0
+            measured,skipGrip,disabled,reported=nil,nil,false,false
+        end
         if not valid(gun) or not same(gun.MyPawn,b) or not same(gun:GetOwner(),b) then
             gun=nil
-            if attempts>=16 then return end
-            attempts=attempts+1
-            local found=findGun(b)
+            -- A stowed gun can arrive later than its selected slot.
+            if now<retry then return end
+            retry=now+0.15
+            local found=findGun(b,selected)
             if not found or not mount(b,found,log) then return end
             gun=found
         end
@@ -145,6 +179,14 @@ function Partner.new(log)
             tool=tool or StaticFindObject("/Script/Engine.Default__KismetMathLibrary")
             local ok,err=pcall(orient,m,b,tool,packet)
             if not ok then disabled=true log("barrel alignment unavailable "..tostring(err)) end
+        end
+        if not disabled and not skipGrip then
+            local ok,offset=pcall(seatTrigger,m,b,not measured)
+            if not ok then skipGrip=true log("trigger alignment unavailable "..tostring(offset))
+            elseif offset then
+                measured=true
+                log(string.format("partner trigger error=%.3f",offset))
+            end
         end
         if not reported then
             local z=b:K2_GetActorLocation().Z

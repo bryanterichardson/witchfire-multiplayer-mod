@@ -30,6 +30,20 @@ local function observe(record,body,stateId,log)
         " speed="..m:GetMaxSpeed().." acceleration="..m:GetMaxAcceleration())
 end
 
+-- Both player bodies must remain relevant to the one private connection.
+-- Without this the guest loses the host, the compass and rescue messages
+-- when they move into different parts of the same expedition.
+local function keepVisible(b,log)
+    if not valid(b) or not b:HasAuthority() or not b.bReplicates or b.bOnlyRelevantToOwner
+        or b:GetClass():GetFName():ToString()~="BPDimensionPlayerCharacter_C"
+        or not b:GetFullName():find((" /Game/Maps/"..(require("NativeRoutes").level or "Village").."/"),1,true)
+        or not valid(b:GetController()) or not same(b:GetController().Pawn,b) then return end
+    if not b.bAlwaysRelevant then
+        b.bAlwaysRelevant=true
+        b:ForceNetUpdate()
+        log("partner visibility extended local="..tostring(b:IsLocallyControlled()))
+    end
+end
 function Players.new(log)
     local visit,records=nil,{}
     return function(world,mode,pc,states)
@@ -43,6 +57,12 @@ function Players.new(log)
                 local id=tostring(s.PlayerId).."/"..b:GetFullName()
                 if not records[id] then records[id]={age=0,samples=0} end
                 observe(records[id],b,s.PlayerId,log)
+                if #states==2 and not records[id].paired and valid(b:GetController()) and same(b:GetController().Pawn,b)
+                    and pc.Pawn:IsLocallyControlled() and same(pc.Pawn:GetController(),pc) then
+                    records[id].paired=true
+                    keepVisible(pc.Pawn,log)
+                    keepVisible(b,log)
+                end
             end
         end
     end

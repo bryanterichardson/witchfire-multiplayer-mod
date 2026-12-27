@@ -24,7 +24,7 @@ local function gather(story)
     local entries={}
     for _,cl in ipairs({"BP_StoryQuestActorBase_C","BP_StoryPickup_Base_C","BP_StoryQuestInteractionActorBase_C"}) do
         for _,o in ipairs(FindAllOf(cl) or {}) do
-            if valid(o) and o:GetFullName():find(" /Game/Maps/Village/",1,true) then
+            if valid(o) and o:GetFullName():find((" /Game/Maps/"..(require("NativeRoutes").level or "Village").."/"),1,true) then
                 local d
                 if cl=="BP_StoryQuestActorBase_C" then d=o.QuestlineData else d=o.AssociatedQuestline end
                 local i=identify(d)

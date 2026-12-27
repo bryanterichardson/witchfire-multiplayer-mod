@@ -98,22 +98,39 @@ function Inventory.keepHost(log)
         end
     end
 end
-local function ownReplica(held,slot,placeholder,body,pc,inv,log)
+local function ownReplica(held,slot,placeholder,body,pc,inv,log,second)
     if not same(placeholder:GetOwner(),pc) or valid(placeholder.MyPawn) then return end
     local replica
     for _,w in ipairs(FindAllOf("DimensionWeapon") or {}) do
         if valid(w) and same(w:GetClass(),placeholder:GetClass()) and not w:HasAuthority()
-            and same(body,w.MyPawn) and same(w:GetOwner(),body) then
+            and w.Role==1 and w.bReplicates and ((same(body,w.MyPawn) and same(w:GetOwner(),body))
+                or (second and not valid(w.MyPawn) and same(w:GetOwner(),pc) and not w:IsEquipped())) then
             if replica then return end
             replica=w
         end
     end
     if not replica then return end
     local ok=replace(held,slot,placeholder,replica,function()
+        if second then return same(inv:GetSecondaryWeapon(),replica) and inv:IsWeaponIndexValid(1) end
         return same(inv:GetPrimaryWeapon(),replica) and inv:IsWeaponIndexValid(0)
     end)
     log("equipment guest "..(ok and "bound " or "refused ")..ref(replica).." slot="..slot)
     if ok then return replica end
+end
+
+function Inventory.second(pc,log)
+    local b=pc.Pawn
+    local inv=b:GetInventoryComponent()
+    local bag=pc.ItemStorage
+    if b:HasAuthority() or not b:IsLocallyControlled() or not same(b:GetController(),pc)
+        or not valid(inv) or not valid(bag) or not same(inv:GetItemStorage(),bag) or not same(bag:GetOuter(),pc) then return end
+    local id=bag:GetEquippedItemSlotID({TagName=FName("Type.Item.Weapon")},1)
+    local gun=inv:GetSecondaryWeapon()
+    if id<0 or not same(bag:GetItemInstance(id),gun) or not inv:IsWeaponIndexValid(1)
+        or not inv:IsWeaponSlotEnabled(1) or same(gun,inv:GetPrimaryWeapon()) then return end
+    if not gun:HasAuthority() and gun.Role==1 and gun.bReplicates and ((same(gun.MyPawn,b) and same(gun:GetOwner(),b))
+        or (not valid(gun.MyPawn) and same(gun:GetOwner(),pc))) then return gun end
+    return ownReplica(bag,id,gun,b,pc,inv,log,true)
 end
 
 function Inventory.new(log)

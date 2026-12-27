@@ -96,4 +96,25 @@ function Travel.audit(level,w,pc,gs,mode,log)
         tostring(gi:IsGlobalInputEnabled()).." move="..tostring(not pc:IsMoveInputIgnored()).." hp="..
         (valid(pc.Pawn) and pc.Pawn:IsA("/Script/Astro2.DimensionPlayerCharacter") and pc.Pawn:GetHealth() or -1))
 end
+-- The guest has no Outskirts seed after OpenLevel. Only fill that
+-- missing value, once, from the local launcher's verified host message.
+function Travel.outskirts(game,actual,role,dir,token,expected)
+    if expected==nil then
+        if role=="guest" then
+            local f=assert(io.open(dir.."outskirts.seed","rb"))
+            local proof=f:read(64)
+            f:close()
+            expected=tonumber(proof and proof:match("^"..token.." (%d+)!$"))
+            assert(expected and expected>0 and expected<=2147483647,"invalid Outskirts visit")
+            if actual==0 then
+                assert(game:SetNewSeed(expected,{TagName=FName("Level.Prologue")}),"cannot initialize Outskirts")
+                actual=tonumber(seed(game,"Prologue"))
+            end
+        else expected=actual end
+    end
+    local current={}
+    game:GetCurrentSeedAsInt(current)
+    assert(expected>0 and actual==expected and current.OutInitialSeed==expected,"Outskirts seed mismatch")
+    return actual
+end
 return Travel

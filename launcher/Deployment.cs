@@ -34,6 +34,12 @@ internal sealed class Deployment {
         receipt=Combine(Stage,"receipt");
         foreach (var path in new[]{loader,proxy,solo,Stage,marker,receipt,Village.Record}) Guard.Direct(path);
     }
+    internal Deployment Next() {
+        if(File.Exists(Village.Record)) throw new IOException("Cleanup is still pending.");
+        Original();
+        requireClosed();
+        return new Deployment(exe,solo,Guid.NewGuid().ToString("N"),requireClosed);
+    }
     internal string Saved(string role) => Combine(Stage,role,"Witchfire","Saved");
     internal void Signal(string role,string name) {
         string file=Combine(Saved(role),name+".local");
@@ -54,7 +60,7 @@ internal sealed class Deployment {
     internal static void Quiet(int allowed=0) {
         if (Running(allowed)) throw new IOException("Close Witchfire before continuing.");
     }
-    internal void Prepare(Dictionary<string,string> profiles,string revision) {
+    internal void Prepare(Dictionary<string,string> profiles,string revision,NativeLink.World world=NativeLink.World.Coast) {
         requireClosed();
         Guard.CheckLoaderSpace(bin);
         if (File.Exists(Village.Record) || Directory.Exists(Stage)) throw new IOException("Occupied session. Check recovery.");
@@ -88,13 +94,25 @@ internal sealed class Deployment {
             string dest=Combine(scripts,file=="src/NativePlay.lua" ? "main.lua" : GetFileName(file));
             File.Copy(Combine(Village.Root,file),dest);
         }
-        File.WriteAllText(Combine(scripts,"NativeRoutes.lua"),"return {Village=\"/Game/Maps/Village/Persistent_Village\"}");
+        string destination=world switch {
+            NativeLink.World.Home => "Base", NativeLink.World.Outskirts => "Prologue",
+            NativeLink.World.Island => "Tower", NativeLink.World.Coast => "Village",
+            _ => throw new IOException("Unsupported campaign map.")
+        };
+        string exercise="";
+#if TRIAL_WINDOWS
+        if(world==NativeLink.World.Home && profiles.Count==2 &&
+            Environment.GetEnvironmentVariable("WITCHFIRE_TRIAL_SHORTCUTS")=="1")
+            exercise="shortcuts=true,";
+#endif
+        File.WriteAllText(Combine(scripts,"NativeRoutes.lua"),
+            "return {"+exercise+"level=\""+destination+"\",Base=\"/Game/Maps/Base/Persistent_Base\",Village=\"/Game/Maps/Village/Persistent_Village\",Tower=\"/Game/Maps/Tower/Persistent_Tower\",Prologue=\"/Game/Maps/Prologue/Persistent_Prologue\"}");
         File.WriteAllText(Combine(payload,"party.owner"),Token);
         foreach (var (role,source) in profiles) Profile(role,source,profiles.Count==2);
         Original();
     }
     void Profile(string role,string source,bool local) {
-        if (role is not ("Host" or "Guest")) throw new IOException("Unexpected role");
+        if (role is not ("Host" or "Guest" or "Base")) throw new IOException("Unexpected role");
         string folder=Saved(role), saves=Combine(folder,"SaveGames"), cfg=Combine(folder,"Config","WindowsNoEditor");
         Guard.Direct(cfg);
         if (Directory.Exists(Combine(Stage,role))) throw new IOException("Used profile. Existing files preserved.");
@@ -102,6 +120,11 @@ internal sealed class Deployment {
         Guard.Snapshot(source,saves);
         Guard.VerifySnapshot(source,saves);
         if (Characters.Id(source)!=Characters.Id(saves)) throw new IOException("Character mismatch.");
+        int second=role=="Host" ? Characters.Secondary(source) : 0;
+        if(second>0) {
+            Characters.DeferSecondary(source,saves);
+            Signal(role,"deferred"+second);
+        }
         var settings=new List<string>{
             "[/Script/EngineSettings.GameMapsSettings]","LocalMapOptions="+(role=="Host" ? "?listen" : ""),
             "[/Script/Engine.GameEngine]","!NetDriverDefinitions=ClearArray",

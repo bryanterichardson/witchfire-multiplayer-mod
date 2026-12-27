@@ -1,18 +1,17 @@
 # Witchfire multiplayer mod
 
-An unofficial two-player co-op experiment for the Steam version of Witchfire on Windows x64. One player hosts a Village expedition through Unreal's native networking. A friends-only Steam lobby connects the players.
+An unofficial two-player co-op experiment for the Steam version of Witchfire on Windows x64. One player hosts through Unreal's native networking. A friends-only Steam lobby connects the players.
 
-**This repository contains source code.** The test targets Steam build `24222647` (game `0.9.6.74203`). Each player needs their own compatible installation and Steam account.
+**Source version 0.4.0** targets Steam build `24222647` (game `0.9.6.74203`). Each player needs their own compatible installation and Steam account. Use identical builds made from the same checkout.
 
 ## Current scope
 
-Two players can enter Village, move independently and fight the same enemies. The launcher creates separate co-op characters and uses disposable copies for each expedition. Progress is discarded when the visit ends. Extraction, campaign progression and reconnects are unfinished.
+- Meet at the Hermitorium, choose separate co-op character slots and use the host’s expedition portal. Outskirts is the first destination. Keep the launchers running across automatic restarts.
+- Fight the same enemies, share supported kill rewards and collect separate ammo. Hold **H** within two metres of a downed teammate for four seconds to revive them at 35% health.
+- Keep the starter Medium hand cannon in slot one. You can use a common Light or Heavy you own in slot two. Leave the demonic slot empty.
+- Save personal progress on confirmed returns. A team wipe takes the party home with the previous characters. The launcher checks the temporary loader and solo files during cleanup.
 
-- Hold **H** within two metres of a downed teammate for four seconds to revive them at 35% health.
-- Each player collects a separate copy of supported loose ammo. The guest presses **E** near the **AMMO** marker.
-- Selected Village quest starts are shared. Dialogue, quest rewards and independent manifestation choices still need work.
-
-The latest rescue, pickup and quest changes have been tested with automated input on two local game instances. A continuous 20-minute two-person session remains a playtest goal.
+Automated tests on two local instances covered travel, switching, reloads, damage, revives and extraction. A continuous 20-minute two-person fight on separate PCs remains a playtest goal. Guest Arcana choices can appear active without granting the benefit. Other open areas include research, additional equipment, remote audio and reconnecting after a game closes.
 
 ## Build from source
 
@@ -26,6 +25,7 @@ Run the following commands from the repository root in PowerShell. These checks 
 ```powershell
 pwsh -NoProfile -File ./tests/NativeLink.ps1
 pwsh -NoProfile -File ./tests/NativeFaults.ps1
+pwsh -NoProfile -File ./tests/CheckCampaignLink.ps1
 pwsh -NoProfile -File ./pack-village.ps1 -VerifyOnly
 ```
 
@@ -33,6 +33,6 @@ The builder verifies both archives, compiles the launcher, checks character isol
 
 ## Play and recover
 
-Read [the Village playtest guide](VILLAGE.md) before launching. Use matching builds on both PCs. Close Witchfire first and keep the launcher open during play. The launcher temporarily stages UE4SS and verifies cleanup. Use **Q** to stop. If interrupted, close the game and use **R** in the same launcher folder before starting solo play.
+Read [the co-op playtest guide](VILLAGE.md) before launching. Use matching builds on both PCs. Close Witchfire first and keep the launcher open during play. The launcher temporarily stages UE4SS and verifies cleanup. Use **Q** to stop. If interrupted, close the game and use **R** in the same launcher folder before starting solo play.
 
 Keep saves, backups, test logs, lobby codes and account data private. Game assets and third-party runtimes are not included in the repository.

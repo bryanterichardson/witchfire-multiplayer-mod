@@ -24,11 +24,87 @@ local function prepare(host,remote,log)
     log("control new isolated input "..fresh:GetFullName())
     return true
 end
+-- Both child panels report IsVisible even when the whole overlay is
+-- collapsed. Only consider the selected child on this controller's screen.
+function Controls.panel(pc,name,button)
+    local found
+    for _,p in ipairs(FindAllOf("WBP_OVM_MenuPanel_"..name.."_C") or {}) do
+        if valid(p) and same(p:GetOwningPlayer(),pc) and p:IsVisible() and p:GetIsEnabled() then
+            local screen=p["Main Screen"]
+            local pages=p:GetParent()
+            local btn=p[button]
+            if valid(screen) and screen:IsVisible() and screen:GetIsEnabled() and screen:GetRenderOpacity()>=0.98
+                and valid(pages) and pages:IsA("/Script/UMG.WidgetSwitcher") and same(pages:GetActiveWidget(),p)
+                and valid(btn) and btn:IsVisible() and btn:GetIsEnabled() then
+                if found then return end
+                found=p
+            end
+        end
+    end
+    return found
+end
+
+-- The guest loads Base twice. A second title screen can replace gameplay
+-- after ClientRestart even though the new pawn already has a weapon.
+function Controls.arrival(gs,log)
+    local attempt,locked,clear,age,hidden=0,nil,0,0,false
+    return function(w,pc,launching)
+        if not launching and not locked then return false end
+        if locked and (locked.pc~=pc:GetAddress() or locked.world~=w:GetAddress()
+            or not valid(pc.Pawn) or locked.body~=pc.Pawn:GetAddress()) then
+            locked=nil
+            clear=0
+        end
+        local gi=gs:GetGameInstance(w)
+        local menu=Controls.panel(pc,"MainMenu","ContinueButton")
+        if not menu and not locked then age=0 return false end
+        age=age+1
+        if age>120 then error("title screen did not clear during guest arrival") end
+        if not valid(gi) or not valid(pc.PlayerInput) or not valid(pc.Pawn) or not same(pc.AcknowledgedPawn,pc.Pawn)
+            or not pc.Pawn:IsLocallyControlled() or pc.Pawn:HasAuthority() or not same(pc.Pawn:GetController(),pc) then return true end
+        if menu then
+            clear=0
+            if not locked then
+                locked={pc=pc:GetAddress(),world=w:GetAddress(),body=pc.Pawn:GetAddress(),panel=menu:GetAddress(),frames=0}
+                pc:SetInputEnabled(false)
+                log("guest title screen active")
+            end
+            if locked.panel~=menu:GetAddress() or gi:IsLoadingScreenShown() or gs:IsGamePaused(w) then return true end
+            locked.frames=locked.frames+1
+            if locked.frames==4 and attempt==0 and launching then
+                attempt=1
+                log("guest continuing joined character")
+                menu:BndEvt__WBP_OVM_MenuPanel_MainMenu_PlayButton_K2Node_ComponentBoundEvent_0_ButtonClicked__DelegateSignature()
+            elseif attempt==1 and not hidden and locked.frames>=10 and not pc.bShowMouseCursor
+                and gi:IsGameplayEnabled() and gi:IsGlobalInputEnabled() then
+                -- Continue already returned to gameplay, but the same title
+                -- overlay can be painted again without a menu cursor. Hide
+                -- only this selected title screen, never the pause stack.
+                hidden=true
+                menu["Main Screen"]:SetVisibility(1)
+                log("guest duplicate title screen dismissed")
+            end
+            return true
+        end
+        if gs:IsGamePaused(w) or not gi:IsGameplayEnabled() or gi:IsLoadingScreenShown() or not gi:IsGlobalInputEnabled()
+            or pc.bShowMouseCursor then clear=0 return true end
+        clear=clear+1
+        if clear<3 then return true end
+        pc:SetInputEnabled(true)
+        locked=nil
+        age=0
+        log("guest title screen cleared")
+        return false
+    end
+end
+
 -- Capture only the host's normal gameplay -> incoming controller ->
 -- global disable sequence. Never refresh a menu, death, travel or pause.
 function Controls.new(role,ue,log)
     local gs=ue.GetGameplayStatics()
-    local ready,arriving,join,guest
+    local ready,arriving,join,guest,waiting
+    local escape={KeyName=FName("Escape")}
+    local menu={KeyName=FName("Gamepad_Special_Right")}
     if role=="host" then
         RegisterHook("/Script/Astro2.DimensionPlayerControllerBase:SetInputEnabled",function(ctx,value)
             local c=ctx:get()
@@ -57,7 +133,7 @@ function Controls.new(role,ue,log)
             local r=arriving
             log("control global enabled="..tostring(value:get()).." arriving="..tostring(r~=nil))
             arriving=nil
-            if not ready or not r or not r.enabled or value:get() then return end
+            if not ready or not ready.playable or not r or not r.enabled or value:get() then return end
             local gi=ctx:get()
             if not valid(gi) or gi:GetAddress()~=ready.gi or not gi:IsGlobalInputEnabled() then return end
             join=ready
@@ -69,10 +145,22 @@ function Controls.new(role,ue,log)
         end)
     end
     return function(world,mode,pc,states)
-        ready,arriving=nil,nil
-        if mode~=role or not active(pc) or gs:IsGamePaused(world) then join=nil return end
+        -- A menu may be opened after the host advertised readiness. The
+        -- guest still needs its own PlayerInput during the login callback.
+        -- Retain only a verified same-world host identity while waiting.
+        local paused=gs:IsGamePaused(world)
+        if role=="host" then
+            if waiting and (mode~=role or waiting.world~=world:GetAddress() or not valid(pc.Pawn) or
+                waiting.pc~=pc:GetAddress() or waiting.body~=pc.Pawn:GetAddress() or
+                not same(pc.Pawn:GetController(),pc) or not pc.Pawn:IsLocallyControlled() or
+                not valid(pc.PlayerInput) or #states~=1) then waiting=nil end
+            ready=waiting
+            if ready then ready.playable=false end
+        end
+        if mode~=role then ready,arriving,join=nil,nil,nil return end
+        if paused or not active(pc) then return end
         local gi=gs:GetGameInstance(world)
-        if not valid(gi) or not gi:IsGameplayEnabled() then join=nil return end
+        if not valid(gi) or not gi:IsGameplayEnabled() then return end
         if role=="guest" then
             if pc.Pawn:HasAuthority() or #states<2 then return end
             if not guest or guest.pc~=pc:GetAddress() or guest.world~=world:GetAddress() then
@@ -94,10 +182,27 @@ function Controls.new(role,ue,log)
         if not join then
             if #states==1 and gi:IsGlobalInputEnabled() and not pc.bShowMouseCursor then
                 ready={pc=pc:GetAddress(),body=pc.Pawn:GetAddress(),world=world:GetAddress(),gi=gi:GetAddress()}
+                -- In the Hermitorium the game keeps a visible pause widget
+                -- even with no menu, no cursor and gameplay input enabled.
+                -- Only tolerate the same instance seen during normal play.
+                ready.playable=true
+                ready.panels={}
+                for _,panel in ipairs(FindAllOf("WBP_OVM_MenuPanel_GamePaused_C") or {}) do
+                    if valid(panel) and panel:IsVisible() then ready.panels[panel:GetAddress()]=true end
+                end
+                waiting=ready
             end
             return
         end
+        -- Do not take focus from an intentional pause, including a
+        -- settings subpage. Resume input recovery after the menu closes.
         local r=join
+        if pc.bShowMouseCursor then
+            if pc:IsInputKeyDown(escape) or pc:IsInputKeyDown(menu) then return end
+            for _,panel in ipairs(FindAllOf("WBP_OVM_MenuPanel_GamePaused_C") or {}) do
+                if valid(panel) and panel:IsVisible() and not r.panels[panel:GetAddress()] then return end
+            end
+        end
         r.age=r.age+1
         if r.age>20 or r.pc~=pc:GetAddress() or r.body~=pc.Pawn:GetAddress() or r.world~=world:GetAddress()
             or r.gi~=gi:GetAddress() or gi:IsGlobalInputEnabled() or not pc.bShowMouseCursor then join=nil return end

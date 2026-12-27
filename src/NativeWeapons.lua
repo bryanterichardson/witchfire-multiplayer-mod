@@ -3,12 +3,18 @@
 local Weapons={}
 local function valid(o) return o and o:IsValid() end
 local function same(a,b) return valid(a) and valid(b) and a:GetAddress()==b:GetAddress() end
-local function weapon(pc)
+local function weapon(pc,second)
     local b=valid(pc) and pc.Pawn
     if not valid(b) or not b:IsA("/Script/Astro2.DimensionPlayerCharacter") or not b:IsLocallyControlled() or not same(b:GetController(),pc) or b:GetHealth()<=0 then return end
-    local w=b:GetWeapon()
-    if not valid(w) or not same(w:GetOwner(),b) or not same(w.MyPawn,b) or not w:IsEquipped()
-        or not valid(w.AbilitySystem) then return end
+    local w=second and b:GetInventoryComponent():GetSecondaryWeapon() or b:GetWeapon()
+    if second and same(w,b:GetWeapon()) then return end
+    if not valid(w) or not valid(w.AbilitySystem) then return end
+    if second then
+        local bag=pc.ItemStorage
+        if not valid(bag) or not same(bag:GetOuter(),pc) or not same(b:GetInventoryComponent():GetItemStorage(),bag) then return end
+        local id=bag:GetEquippedItemSlotID({TagName=FName("Type.Item.Weapon")},1)
+        if id<0 or not same(w,bag:GetItemInstance(id)) then return end
+    elseif not same(w:GetOwner(),b) or not same(w.MyPawn,b) or not w:IsEquipped() then return end
     local a,count=nil,0
     w.AbilitySystem.SpawnedAttributes:ForEach(function(_,entry)
         local obj=entry:get()
@@ -20,9 +26,9 @@ local function weapon(pc)
 end
 local fields={"BaseRange","FalloffRange","CutoffRange","TimeBetweenShots","RateOfFireMultiplier","BurstSize","BurstDelay"}
 local function number(v) return type(v)=="number" and v>=0 and v<math.huge end
-local function capture(pc)
-    local w,a=weapon(pc)
-    if not w or not w:HasAuthority() or not pc.Pawn:HasAuthority() or not w:IsIdle()
+local function capture(pc,second)
+    local w,a=weapon(pc,second)
+    if not w or not w:HasAuthority() or not pc.Pawn:HasAuthority() or (not second and not w:IsIdle())
         or w:IsFiring() or w:IsReloading() then return end
     local r={kind=w:GetClass():GetFullName(),mode=w:GetFiringMode(),interval=w:GetActualTimeBetweenShots(),
         range=w:GetMaxRange(),delay=a.AutoReloadDelay,clip=w:GetClipSize(),age=0,ready=0}
@@ -54,25 +60,34 @@ local function rangeFor(w,a,r)
 end
 
 function Weapons.new(log)
-    local pending
+    local records,owner={},nil
     local function remember(pc)
-        pending=capture(pc)
-        if pending then
-            log("weapon recorded "..pending.kind.." range="..pending.range.." interval="..pending.interval.." mode="..pending.mode)
-        else log("weapon missing before travel") end
+        records,owner={},nil
+        for _,second in ipairs({false,true}) do
+            local r=capture(pc,second)
+            if r then
+                records[r.kind]=r
+                log("weapon recorded "..r.kind.." range="..r.range.." interval="..r.interval.." mode="..r.mode)
+            elseif not second then log("weapon missing before travel") end
+        end
     end
     local function observe(pc,mode,states)
-        local r=pending
-        if not r then return end
+        if not next(records) then return end
         if mode~="guest" then
-            if r.controller then pending=nil end
+            if owner then records={} end
             return
         end
-        if #states<2 or not valid(pc) then r.ready=0 return end
-        if r.controller and r.controller~=pc:GetAddress() then pending=nil return end
-        r.controller=pc:GetAddress()
+        if not valid(pc) or not valid(pc.Pawn) or #states~=2 then return end
+        if owner and owner~=pc:GetAddress() then records={} return end
+        owner=pc:GetAddress()
+        local gun=pc.Pawn:GetWeapon()
+        local r=valid(gun) and records[gun:GetClass():GetFullName()]
+        -- A quick switch can stow a new gun before its first idle window.
+        -- Keep each record until that exact replica has settled.
+        for _,item in pairs(records) do if item~=r then item.ready=0 end end
+        if not r then return end
         r.age=r.age+1
-        if r.age>100 then log("weapon expired") pending=nil return end
+        if r.age>100 then log("weapon expired "..r.kind) records[r.kind]=nil return end
         local w,a=weapon(pc)
         if not w or pc.Pawn:HasAuthority() or w:HasAuthority() or w.Role~=1 or not w.bReplicates or not w:IsIdle()
             or w:IsFiring() or w:IsReloading() then r.ready=0 return end
@@ -84,7 +99,7 @@ function Weapons.new(log)
         end
         r.ready=r.ready+1
         if r.ready<4 then return end
-        pending=nil
+        records[r.kind]=nil
         if a.MaxRange~=0 or a.ActualTimeBetweenShots~=0 then log("weapon attributes present") return end
         -- On this build the replica has its underlying attributes but both
         -- derived fields stay zero. Rebuild the idle firing state exactly once.

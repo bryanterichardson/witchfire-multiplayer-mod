@@ -12,7 +12,8 @@ foreach($role in 'Guest','Host'){
         throw "Incomplete $role combat feedback"
     }
     if($role -eq 'Guest' -and (!($log -match ' partner flash true') -or !($log -match ' partner trail z=[1-9]') -or
-            @($log -match ' shot audio FireNormal').Count -lt 2 -or !($log -match ' shot audio Reload_Close'))){
+            !(($log -match ' audio resolved weapon HandCannon.Medium 16/16 ready=true') -and
+              ($log -match ' shot native sound table 16') -and ($log -match ' reload native sound table 16')))){
         throw 'Missing guest weapon feedback'
     }
     "PASS $role radar and self arrow, full remote mesh and hand-mounted barrel"

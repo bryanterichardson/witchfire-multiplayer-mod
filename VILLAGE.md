@@ -1,44 +1,68 @@
-# Village • play with one Steam friend
+# Witchfire co-op • v0.4.0 private equipment test
 
-**Updating from a previous test?** End the visit with **Q** in the original launcher. Wait for cleanup on both PCs. Keep the old folder for recovery.
+**Start here** • Both players extract the same ZIP into separate, empty local folders. Keep each folder outside Witchfire and cloud sync. Open Steam and leave Witchfire closed. Double-click **Play.cmd**. Do not install anything from the ZIP or unpack the loader under `downloads`.
 
-**Both players** • Open Steam and leave Witchfire closed. Use **Extract All** on the same new ZIP on each PC. Choose an empty, writable local folder outside the game and cloud sync. Double-click **Play.cmd** there. Character setup is automatic.
+You need two Steam friends with separate accounts, their own copies of Witchfire on Steam build **24222647**, and 64-bit Windows. The launcher includes the [.NET runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) and [UE4SS 4.0.0](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) with their license files. This private build is unsigned. It needs no PowerShell install, policy changes or port forwarding. If an error names `Native.ps1`, check that you opened the new folder. Keep the exact message if Windows blocks the launcher.
 
-The ZIP includes .NET and UE4SS. Keep the `runtime` folder in place and leave the ZIP in `downloads` unopened. No PowerShell installation or policy changes are needed. This private build is unsigned. If you see an error naming `Native.ps1`, check that you opened the new folder. If Windows blocks this build, keep the exact warning for troubleshooting.
+**Returning from v0.2.1 or v0.3.0?** Each of you can keep your own progress. Finish any recovery in your old folder and close the old launcher. In the new launcher, choose **I** before hosting, joining or using B. Drag your own old `Play.cmd` into the window or paste its folder path. Check the preview, then press **Y** to copy or Enter to cancel. Use **C** to check your selected character. Skip I to start fresh.
 
-1. **Host** types **H** and presses Enter. Tell your friend the private code.
-2. **Friend** types **J**, presses Enter and enters that code within five minutes. Press Enter with an empty code to go back.
-3. **Both** compare the last digits shown in the launcher. Your own digits should match what your friend sees for their partner. Press **Y** if they match or **Q** to cancel.
-4. **Wait for PLAY** in both games. Witchfire opens, equips your character and enters Village automatically. If the game pauses, choose **Resume**. Once both players are ready, step apart and play.
+This copies each occupied co-op slot's current save and keeps the active slot selected. Your old folder stays intact. Future progress stays in whichever folder you use. You cannot merge characters or overwrite a roster. If a new folder already has characters, keep it and extract another fresh copy. Never use your solo saves or your friend's folder.
 
-Each PC creates its own level-one co-op character on first use. There is no tutorial or manual character setup. The launcher keeps your co-op character separate from solo saves. Each visit uses a disposable copy. **Progress from the visit is discarded.**
+## Meet in the Hermitorium
 
-## Finding your teammate and ammo
+1. The host enters **H** and gives the private code to the friend. The friend enters **J** and types the code within five minutes.
+2. Compare the last digits of your Steam IDs. Each player should see the other person's digits. Both press **Y** if they match. Use **Q** to cancel.
+3. Leave both launchers open. Wait for **PLAY** on both PCs. You should be standing together at home in the Hermitorium. Move apart before using a station. If you opened a pause menu, choose **Resume**. If the title screen reappears while joining, wait for automatic recovery. If the launcher reports a failed join, let cleanup finish and use a new code.
 
-On the radar, **▲** marks you and the **cyan diamond** marks your teammate. The PLAY message disappears after a few seconds.
+## Your weapons
 
-Each player needs to collect their own ammo. The host uses the original drop. The guest sees **AMMO** near the closest supported loose drop. Walk within two metres and tap **E** when prompted. If you’re full, you can return while the drop lasts. The amount can differ by player. Red manifestations are separate and still under development.
+You can start with just the original hand cannon. This build does not give either player free gear. Once your character owns another supported hand cannon, put it in slot two. Keep the starter in slot one and the demonic slot empty.
 
-## If one player goes down
+| Slot | Supported equipment |
+| --- | --- |
+| 1 | The starting Medium hand cannon |
+| 2 | Empty, common Light or common Heavy |
+| 3 | Empty |
 
-The downed player watches their teammate. Move within **2 metres** and **hold H for 4 seconds**. Stay close and keep holding. Taking damage, pausing, releasing H or losing contact interrupts the rescue. When the bar reaches 100%, the player returns at **35% health**. If both fall, the visit ends and both launchers return to the menu.
+Use your usual weapon keys. The local tests used **2** and **1**. Let the draw finish before firing. The guest may briefly wait for the server on the first draw. Try a shot, a reload, melee and sights with each gun. Check that your teammate sees the switch.
 
-## Stop or try again
+**C** shows the saved pair. If CHECK WEAPONS appears, check all three slots before starting the portal. **F4** at home previews each saved character’s second gun. To change your equipped pair before a session, use **B**, equip gear you own, close the inventory, then hold **F7**. Check the saved loadout. A discard or interrupted save keeps your previous choice. Try native inventory changes together only as a separate test. Close menus before the host starts the trip.
 
-Keep the launcher open. To stop, switch back to the launcher and press **Q**. Wait for Witchfire to close and for confirmation that the loader was removed and solo files verified unchanged. You can host or join again from the same menu. At the menu, type **Q** and press Enter to quit.
+## Your first trip
 
-- **C** checks your installation and shows the client ID for troubleshooting. It is optional. If IDs differ, make sure you both extracted the same release.
-- **R** recovers an interrupted session. Close Witchfire first and use the same launcher folder. Keep that folder until recovery succeeds. On a mismatch, leave the game and saves alone and keep the error message.
-- Use your own Steam copies on build **24222647**, two online Steam accounts that are friends and 64-bit Windows. The [.NET runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) includes its license and third-party notices. The [UE4SS ZIP](https://github.com/UE4SS-RE/RE-UE4SS/releases/tag/v4.0.0) includes its license. If the launcher detects another loader in the game folder, stop and leave it in place.
+1. **Host** • Open the expedition portal and choose **Outskirts**. Follow the game's Start and Continue prompts. Back cancels browsing. The final in-game confirmation takes both players.
+2. **Friend** • Finish any purchase and close your menu. You don’t need to visit the portal or approve the trip.
+3. **Both** • Witchfire closes and restarts automatically on each map change. Keep the launchers open. Wait for **PLAY** again. Your party stays together without a new code.
+4. **Both** • Explore Outskirts. To come home, find the return passage. The host faces it from normal interaction distance. The friend stands within four metres. When the co-op prompt appears, the host presses **F7** and then the friend confirms with **F7**. Stay there until both games confirm. Avoid using the solo travel prompt.
+5. Wait for **PLAY** in the Hermitorium. Check your own balances and use the portal again. An Outskirts return does not count as an expedition victory. On later expeditions stand together in the same safe, open portal zone for the return vote.
 
-## What to try
+**If both fall**, the launchers reload the last saved characters at home. Unbanked rewards are lost. A closed game, lost party or manual quit ends the session.
 
-Start a 20-minute timer when both games show **PLAY**. Walk in different directions, turn, aim, shoot and reload. Find a patrol and alternate shots at one enemy. Check that both see the same death.
+## Characters and shared progress
 
-Check the white arrow for yourself and the cyan diamond for your teammate. Jump, aim and turn so you can check each other's hands and barrel direction. Compare the starting arch. When the guest takes a hit, look for a red flash and brief health reading.
+- You each have three personal co-op character slots. Leave the default selected on the first trip or press **F4** at home to preview another. The chosen slot loads at departure. Purchases belong to the character currently standing at home. This build skips the introduction and starts each slot as Forsaken. The F4 preview shows the last saved selection.
+- **Ascension** • When you have enough Witchfire, try different stat purchases at home. Complete your choices and close the menu before leaving. Depart together to save. Check the cost and the purchased stat on your next map. The automated test bought Flesh for the host and Mind for the guest. Using the menus together needs a human check.
+- **Island chart** • The host can collect it normally. If the guest gets there first, wait for **TAKE ISLAND CHART** and press **E**. Look for **ISLAND CHART SHARED** on both screens. The host can now select Island of the Damned. Stay on your current characters and depart to save the unlock.
+- **Notes** • As a guest, press **E** at the named prompt for the shooting range, workshop or sanctuary note. **NOTE SHARED** confirms both inventory copies. Check whether the text opens in your inventory. Only the shooting range pickup was exercised in both games. **TEAMMATE FOUND** only reports a pickup. It does not grant you the item. Other quest items, equipment, gold and recipes do not use this note-sharing rule.
+- **Kill rewards** are shared automatically. Each player gets the full confirmed amount. You collect your own loose ammo, gold and Arcana tokens. The host uses the usual interaction. The friend can press **E** within two metres of a labelled drop. One standard drop can refill both of your equipped hand cannons. Your partner still has to collect their copy.
+- **Red manifestations** • The host can absorb one normally. The friend can press **E** beside **ABSORB FOR BOTH**. Each can press **F6** when safe to choose their own ability. The guest menu can show an active ability without granting its effect. In one test, choosing More Stamina left the guest’s maximum unchanged. Treat Arcana, ammunition, tokens and story changes as temporary.
 
-If one player falls, check the view over the helper's shoulder. Try to fire while down. Watch whether enemies keep attacking the fallen player. Tap H once, then hold it for the full rescue. Check that you can both walk and shoot again.
+## Combat and recovery
 
-Find a loose ammo drop after each player has fired. Try collecting the guest copy first and the host copy second, then reverse the order at a different drop. If a Village object starts a story, compare the new quest on both screens. Record the object's name or location if one player misses it.
+The white arrow marks you and the cyan diamond marks your friend. If one player falls, the other moves within two metres and holds **H** for four seconds. The rescued player returns at 35% health. Taking damage, moving away, releasing the key or pausing interrupts the rescue.
 
-Stop on a team wipe, disconnect, stuck controls, conflicting outcomes or a crash. Note the time, role and action. Skip red manifestations for now. Separate ability choices, reconnects and extraction are outside this build. Keep `work`, `profiles`, account details and logs private. No port forwarding or firewall changes are required by the launcher.
+If **CONNECTION INTERRUPTED** appears, keep both games and launchers open. The guest's game may slow while waiting. The host's world continues. If the connection recovers, normal speed should return. If a game or party closes, wait for cleanup, then use a new code from the same folders.
+
+| Launcher key | Use |
+| --- | --- |
+| **Q** | Switch to the launcher to stop. Wait for loader removal and solo-file verification before starting Witchfire normally. At the menu enter Q to quit. |
+| **I** | Copy your own co-op characters into an empty launcher folder. Available before the first character is created. |
+| **C** | Compare version and client ID. Check your co-op character's level, weapons, currencies and expedition returns. |
+| **B** | Visit your co-op character at home alone. Stay in the Hermitorium. Hold F7 in the game to save and close or press and release F8 to discard. |
+| **R** | Recover after an interruption. Close Witchfire first and use the same launcher folder. On a mismatch, leave the installation and saves alone and keep the error message. |
+
+Your characters live inside each extracted folder. Keep the previous folder intact. Use **I** in a fresh extraction if you want to carry over your progress. Keep v0.1.0 separately if you want its direct Island or Village commands. Never swap profiles or copy a solo save into the mod folder.
+
+## What to tell us
+
+Check that you can return home together and depart again. Try a 20-minute fight, including melee, aiming, a revive, both copies of a drop and a red crystal. Compare sounds, hit feedback, portal markers, selected abilities and the first story interaction you find. If a gun vanishes, note which slot you chose, whether you had just switched, and what your partner saw. If a vote fails, record who used which key and where each player stood. Stop on a crash, conflicting outcomes or stuck controls. Note local time, role, action and both client IDs. Keep account details, `work`, `profiles` and raw logs private.

@@ -99,17 +99,19 @@ function Revive.new(role,gs,log)
         local pc=r.pc
         if valid(pc) then
             if same(pc.Pawn,r.own) then
-                if same(pc:GetViewTarget(),r.camera) then pc:SetViewTargetWithBlend(r.own,0,0,0,false) end
+                if valid(r.camera) and same(pc:GetViewTarget(),r.camera) then pc:SetViewTargetWithBlend(r.own,0,0,0,false) end
                 if r.locked then pc:SetInputEnabled(true) end
                 r.own:EnableInput(pc)
-                log("rescue camera released "..tostring(same(pc:GetViewTarget(),r.own)))
+                log("rescue camera released "..tostring(same(pc:GetViewTarget(),r.own)).." extra="..(r.between or 0))
             end
             pc:SetIgnoreMoveInput(false)
             pc:SetIgnoreLookInput(false)
         end
         if valid(r.camera) then r.camera:K2_DestroyActor() end
     end
+    local pace=role=="guest" and require("NativeRecovery").new(require("UEHelpers"),log)
     local function stop()
+        if pace then pace(nil,0) end
         if armed then
             for _,r in ipairs(armed) do pcall(free,r) end
             armed=nil
@@ -117,22 +119,92 @@ function Revive.new(role,gs,log)
         release()
         hint:update(nil)
     end
-    local function follow(pc,other,packet,now)
-        if not watch then
-            watch={pc=pc,own=pc.Pawn,peer=other}
+    -- Follow the native replicated position between relay updates. Smooth
+    -- only the step in aim, choosing the short arc across north.
+    local function transform(r,now)
+        local dt=r.at and now-r.at or 1
+        local blend=dt>=0 and dt<0.25 and 1-math.exp(-31*dt) or 1
+        r.at=now
+        r.yaw=r.yaw and r.yaw+((r.targetYaw-r.yaw+180)%360-180)*blend or r.targetYaw
+        r.pitch=r.pitch and r.pitch+(r.targetPitch-r.pitch)*blend or r.targetPitch
+        local p=r.peer:K2_GetActorLocation()
+        local yaw=r.yaw
+        local pitch=r.pitch
+        local c,s=math.cos(math.rad(yaw)),math.sin(math.rad(yaw))
+        local arm=175*math.cos(math.rad(pitch))
+        local pos={X=p.X-arm*c-44*s,Y=p.Y-arm*s+44*c,Z=p.Z+99-175*math.sin(math.rad(pitch))}
+        local rot={Yaw=yaw,Pitch=pitch-9,Roll=0}
+        return pos,rot
+    end
+    local function sample(r)
+        if watch~=r or not valid(r.pc) or not same(r.pc.Pawn,r.own) or not valid(r.peer)
+            or not valid(r.camera) or not same(r.pc:GetViewTarget(),r.camera) then return true end
+        local now=gs:GetRealTimeSeconds(r.pc)
+        if now-r.sample>0.25 then return true end
+        if now-r.at>0.005 then
+            local pos,rot=transform(r,now)
+            r.camera:K2_SetActorLocationAndRotation(pos,rot,false,{},true)
+            r.between=(r.between or 0)+1
+        end
+        return false
+    end
+    local streaming
+    local function endFire(g)
+        local m=g:GetStateMachineComponent()
+        if not valid(m) then return end
+        local function held()
+            for name,state in pairs(m:GetAllInputActionStates()) do
+                if name:get():ToString()=="Fire" then return state:get()==0 end
+            end
+        end
+        if not held() then return end
+        -- Use the complete native definition, including its input type.
+        -- An action name alone leaves the automatic trigger latched.
+        local cache=m:GetInputActionCache()
+        local states=cache.InputStates
+        local changed
+        local function releaseKey(_,row)
+            local ok,v=pcall(function() return row:get() end)
+            local entry=ok and v or row
+            if entry.ActionName:ToString()=="Fire" and entry.KeyEvent==0 then
+                entry.KeyEvent=1 -- IE_Released on this build
+                m:ProcessInputAction(entry)
+                changed=true
+            end
+        end
+        if type(states)=="table" then
+            for i,v in pairs(states) do releaseKey(i,v) end
+        else states:ForEach(releaseKey) end
+        if changed and not held() then log("rescue released fire "..g:GetClass():GetFName():ToString()) end
+    end
+    local function lock(pc,other,now)
+        local b=pc.Pawn
+        if not watch then watch={pc=pc,own=b,peer=other} end
+        assert(same(watch.own,b) and same(watch.pc,pc) and b:IsLocallyControlled() and
+            same(b:GetController(),pc),"downed controller changed")
+        -- Disabling input while Fire is held can swallow the release.
+        -- Send the native release before locking, including on the final
+        -- fall. A late equip or an automatic restart needs its own release.
+        local g=b:GetWeapon()
+        if valid(g) and same(g.MyPawn,b) and same(g:GetOwner(),b) and
+            (watch.gun~=g:GetAddress() or now>=watch.retry) then
+            watch.gun,watch.retry=g:GetAddress(),now+0.25
+            endFire(g)
+        end
+        if not watch.locked then
             pc:SetIgnoreMoveInput(true)
             pc:SetIgnoreLookInput(true)
             pc.Pawn:DisableInput(pc)
             pc:SetInputEnabled(false)
             watch.locked=true
         end
-        local p=other:K2_GetActorLocation()
-        local yaw=packet.yaw
-        local pitch=math.max(-44,math.min(32,packet.pitch))
-        local c,s=math.cos(math.rad(yaw)),math.sin(math.rad(yaw))
-        local arm=175*math.cos(math.rad(pitch))
-        local pos={X=p.X-arm*c-44*s,Y=p.Y-arm*s+44*c,Z=p.Z+99-175*math.sin(math.rad(pitch))}
-        local rot={Yaw=yaw,Pitch=pitch-9,Roll=0}
+    end
+    local function follow(pc,other,packet,now)
+        lock(pc,other,now)
+        watch.targetYaw=packet.yaw
+        watch.targetPitch=math.max(-44,math.min(32,packet.pitch))
+        watch.sample=now
+        local pos,rot=transform(watch,now)
         if not valid(watch.camera) then
             local cl=StaticFindObject("/Script/Engine.CameraActor")
             local tr={Translation=pos,Rotation={X=0,Y=0,Z=0,W=1},Scale3D={X=1,Y=1,Z=1}}
@@ -142,6 +214,19 @@ function Revive.new(role,gs,log)
             cam:SetActorEnableCollision(false)
             gs:FinishSpawningActor(cam,tr)
             watch.start=now
+            if not streaming then
+                streaming=true
+                -- Use one callback for the whole visit. Some game builds
+                -- continue dispatching a loop after it returns true.
+                LoopInGameThreadWithDelay(10,function()
+                    local r=watch
+                    if r and not r.skip then
+                        local ok=pcall(sample,r)
+                        if not ok then r.skip=true log("rescue camera interpolation stopped") end
+                    end
+                    return false
+                end)
+            end
         end
         watch.camera:K2_SetActorLocationAndRotation(pos,rot,false,{},true)
         if not same(pc:GetViewTarget(),watch.camera) then pc:SetViewTargetWithBlend(watch.camera,0,0,0,false) end
@@ -195,7 +280,7 @@ function Revive.new(role,gs,log)
         end
         local held,counter=false,0
         if patient==2 then
-            held=keydown(pc,pc.Pawn,other)
+            held=packet~=nil and keydown(pc,pc.Pawn,other)
         elseif packet and packet.fall==out.fall then
             held,counter=packet.held,packet.release
         end
@@ -214,11 +299,20 @@ function Revive.new(role,gs,log)
             out.patient,out.progress,hold=0,0,nil
         end
     end
+    local waiting
     local function update(pc,other,out,packet,now)
         if exited then return end
-        if packet then last,seen=packet,now end
+        if packet then
+            if waiting then
+                log(string.format("contact restored after %.1fs",now-seen))
+                waiting=nil
+                hint:update(nil)
+            end
+            last,seen=packet,now
+        end
         if not seen then return end
-        if now-seen>4 then error("missing teammate state") end
+        if pace then pace(pc,now-seen) end
+        if now-seen>=60 then error("missing teammate state") end
         if seat==1 then authority(pc,other,out,packet,now) end
         local state=seat==1 and out or last
         local i=state.patient
@@ -229,9 +323,17 @@ function Revive.new(role,gs,log)
             out.held=on
         end
         if i==3 then
+            lock(pc,other,now)
             hint:update("BOTH DOWN    /    EXPEDITION ENDED")
             if not issued then issued=now log("rescue wipe") end
-            if now-issued>=2 then log("visit ended") exited=true end
+            if now-issued>=2 then log("team defeated") log("visit ended") exited=true end
+            return
+        end
+        if now-seen>=1.5 then
+            if not waiting then log("waiting for teammate connection") waiting=true end
+            if i==seat then follow(pc,other,last,now) else release() end
+            hint:update("CONNECTION INTERRUPTED    /    WAITING FOR TEAMMATE")
+            previous=i
             return
         end
         if i==seat then

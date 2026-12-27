@@ -1,5 +1,5 @@
 #requires -Version 7.2
-param([Parameter(Mandatory)][string]$Stage,[int]$Seconds=0)
+param([Parameter(Mandatory)][string]$Stage,[int]$Seconds=0,[switch]$Gap,[ValidateSet(3,12,30,50)][int]$GapSeconds=3)
 $ErrorActionPreference='Stop'
 $Stage=(Resolve-Path -LiteralPath $Stage).Path
 & "$PSScriptRoot\CheckExit.ps1" -Stage $Stage
@@ -32,9 +32,9 @@ foreach($role in 'Host','Guest'){
     if($duration -lt 0){$duration+=86400}
     if($duration -lt $Seconds){throw "Short visit $role $duration seconds"}
     for($i=1;$i -lt $rows.Count;$i++){
-        $gap=($rows[$i].Time-$rows[$i-1].Time).TotalSeconds
-        if($gap -lt 0){$gap+=86400}
-        if($gap -gt 6){throw "$role sample gap $gap seconds"}
+        $interval=($rows[$i].Time-$rows[$i-1].Time).TotalSeconds
+        if($interval -lt 0){$interval+=86400}
+        if($interval -gt 6){throw "$role sample gap $interval seconds"}
     }
     $foreign=@($rows|Where-Object Foreign -GT 0)
     if($foreign.Count){Write-Warning "$role saw unexpected actor authority in $($foreign.Count) samples"}
@@ -51,15 +51,27 @@ foreach($role in 'Guest','Host'){
     $me=$players[$role].Self
     $other=$players[$role].Other
     $positions=@{}
+    # Whole-second logs can put the next person's first step in the
+    # previous walk. Stop the position comparison at their actual input.
+    $walkLength=12
+    if($role -eq 'Guest'){
+        $next=@($inputs -match ' Host Walk$')
+        if($next.Count -ne 1){throw 'Missing host walk time'}
+        $start=[timespan]::Parse($next[0].Substring(0,8))
+        $walkLength=[math]::Min(12.0,(($start-$t).TotalSeconds+86400)%86400)
+        if($walkLength -lt 8){throw 'Overlapping trial inputs'}
+    }
     foreach($view in 'Host','Guest'){
         $window=@($samples[$view] | Where-Object { (($_.Time-$t).TotalSeconds+86400)%86400 -lt 12 })
         $baseline=@($samples[$view] | Where-Object { (($t-$_.Time).TotalSeconds+86400)%86400 -in 1,2,3 })
         if(!$baseline.Count -or $window.Count -lt 8){throw "Incomplete $role controls"}
         $before=$baseline[-1]
         $after=$window[-1]
-        $positions[$view]=$after[$me]
-        $moved=Get-Delta $before[$me] $after[$me]
-        if($moved -lt 100 -or (Get-Delta $before[$other] $after[$other]) -gt 40){throw "$view cannot confirm independent $role movement"}
+        $walk=@($window | Where-Object { (($_.Time-$t).TotalSeconds+86400)%86400 -lt $walkLength })
+        if($walk.Count -lt 8){throw "Incomplete independent $role walk"}
+        $positions[$view]=$walk[-1][$me]
+        $moved=Get-Delta $before[$me] $walk[-1][$me]
+        if($moved -lt 100 -or (Get-Delta $before[$other] $walk[-1][$other]) -gt 40){throw "$view cannot confirm independent $role movement"}
         if($view -eq 'Host' -or $view -eq $role){
             $ammo=$before[$me].Ammo
             if($before[$me].Clip -lt 2 -or !($window | Where-Object {$_[$me].Clip -eq $before[$me].Clip-1 -and $_[$me].Ammo -eq $ammo-1}) -or
@@ -83,7 +95,28 @@ foreach($role in 'Guest','Host'){
     if((Get-Delta $positions.Host $positions.Guest) -gt 50){throw 'Position disagreed across windows'}
     "PASS $role independent walk, single shot and reload using automated window input."
 }
-if($Seconds -ge 1200){
+if($Seconds -ge 1200 -or $Gap){
+    if($Gap){
+        foreach($role in 'Host','Guest'){
+            $events=Get-Content -LiteralPath "$Stage\$role\Witchfire\Saved\Party.log"
+            if($role -eq 'Guest' -and $GapSeconds -gt 3){
+                $held=@($events -match ' connection pace held ')
+                $normal=@($events -match ' connection pace restored ')
+                if($held.Count -ne 1 -or $normal.Count -ne 1 -or ($held[0] -split ' ')[-1] -ne ($normal[0] -split ' ')[-1]){
+                    throw 'Original guest frame limit did not return'
+                }
+            }
+            $restored=@($events -match ' contact restored after ')
+            if($restored.Count -ne 1 -or $restored[0] -notmatch ' after (\d+\.\d+)s$' -or
+               [math]::Abs([double]$Matches[1]-$GapSeconds) -gt 1.0){throw "$role did not recover the requested gap"}
+            if(@($events -match ' waiting for teammate connection$').Count -ne 1 -or
+               $events -match ' rescue stopped| visit ended| native error'){
+                throw "$role did not recover the same session after losing relay traffic"
+            }
+        }
+        'PASS both game loops detected the interruption and resumed.'
+    }
+    $minTime=if($Gap){105}else{1199}
     $late=Get-Content -LiteralPath "$Stage\late.log"
     foreach($role in 'Guest','Host'){
         $actions=@($late -match " $role (Single|Reload)$")
@@ -93,7 +126,7 @@ if($Seconds -ge 1200){
         foreach($view in 'Host','Guest'){
             if($view -eq 'Guest' -and $role -eq 'Host'){continue}
             $rows=$samples[$view]
-            if((($start-$rows[0].Time).TotalSeconds+86400)%86400 -lt 1199){throw 'Early input check'}
+            if((($start-$rows[0].Time).TotalSeconds+86400)%86400 -lt $minTime){throw 'Early input check'}
             $prior=@($rows | Where-Object { (($start-$_.Time).TotalSeconds+86400)%86400 -in 1,2,3 })
             $after=@($rows | Where-Object { (($_.Time-$start).TotalSeconds+86400)%86400 -lt 10 })
             $from=$prior[-1][$id]
@@ -103,6 +136,7 @@ if($Seconds -ge 1200){
                 throw "$view did not confirm late $role fire and reload"
             }
         }
-        "PASS $role fired and reloaded after 20 minutes."
+        if($Gap){"PASS $role fired and reloaded after the $GapSeconds-second interruption."}
+        else{"PASS $role fired and reloaded after 20 minutes."}
     }
 }

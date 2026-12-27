@@ -2,7 +2,7 @@
 -- damage from any source can give feedback without sharing private HP.
 local Impact={}
 local function valid(o) return o and o:IsValid() end
-function Impact.new(role,log)
+function Impact.new(role,gs,log)
     if role~="guest" then return end
     local hint=require("Prompt").new(log,true)
     local body,prior,untilTime,flash
@@ -19,6 +19,8 @@ function Impact.new(role,log)
                     cam:StartCameraFade(math.min(0.32,0.13+loss/150),0,0.45,{R=0.75,G=0.015,B=0.01,A=1},false,false)
                 end
                 log("impact guest feedback")
+                local ok,err=pcall(require("NativeAudio").hit,gs,b,log)
+                if not ok then log("audio damage unavailable "..tostring(err)) end
             end
             untilTime=now+1.3
             if hint:update("HEALTH    "..math.ceil(hp).." / "..math.ceil(b:GetMaxHealth())) and valid(hint.text) then

@@ -11,7 +11,7 @@ function Threat.new(log)
         nextCheck=now+0.12
         for _,c in ipairs(FindAllOf("DimensionAIControllerBase") or {}) do
             if valid(c) and c:HasAuthority() and valid(c.Pawn) and c.Pawn:HasAuthority() and
-                c.Pawn:GetFullName():find(" /Game/Maps/Village/",1,true) and same(c:GetEnemy(),down) then
+                c.Pawn:GetFullName():find((" /Game/Maps/"..(require("NativeRoutes").level or "Village").."/"),1,true) and same(c:GetEnemy(),down) then
                 local solo=false
                 local ok,err=pcall(function()
                     local info=c.EnemiesInfo

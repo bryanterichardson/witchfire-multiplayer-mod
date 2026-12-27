@@ -12,16 +12,36 @@ Add-Type -Path .\src\Guard.cs
 $guard=[WitchfireCoop.Guard]
 $guard::Direct($root)
 $inventory=& .\src\NativeFiles.ps1
-$code=$inventory.Compiler+@('launcher/Village.cs','launcher/Characters.cs','launcher/Deployment.cs','launcher/Expedition.cs')
+$code=$inventory.Compiler+@('launcher/Village.cs','launcher/Roster.cs','launcher/RosterCopy.cs','launcher/Hermitorium.cs','launcher/Characters.cs','launcher/Ranks.cs','launcher/Deployment.cs','launcher/Expedition.cs','launcher/Homecoming.cs','launcher/ExitBallot.cs','launcher/VillageExit.cs','launcher/CoopRevision.cs')
 $defines=[string[]]@('NATIVE')
 if($Rehearsal){
-    $code+=@('tests/TrialWindow.cs')
+    $code+=@('tests/TrialWindow.cs','tests/TrialProfile.cs')
     $defines=[string[]]@('NATIVE','TRIAL_WINDOWS')
 }
-$inputs=$code+$inventory.Scripts+@('launcher/Play.cmd','VILLAGE.md','src/NativeFiles.ps1','src/NativeStarter.ps1','pack-village.ps1','tests/CompiledLauncher.cs')
+$inputs=$code+$inventory.Scripts+@('launcher/Play.cmd','VILLAGE.md','src/NativeFiles.ps1','src/NativeStarter.ps1','pack-village.ps1','tests/CompiledLauncher.cs','tests/CampaignPair.cs','VERSION','src/PackageVersion.ps1','tests/PackageVersion.ps1')
 foreach($path in $inputs){$guard::Direct((Join-Path $root $path))}
+. .\src\PackageVersion.ps1
+& .\tests\PackageVersion.ps1
+$version=ConvertTo-PackageVersion ([IO.File]::ReadAllText("$root\VERSION"))
 $rev=& $git rev-parse --short HEAD
+if($LASTEXITCODE -or $rev -cnotmatch '^[0-9a-f]+$'){throw 'Cannot identify source revision'}
+"Building Witchfire co-op v$version ($rev)"
 if(!$VerifyOnly){
+    $release="$root\release"
+    $guard::Direct($release)
+    [void][IO.Directory]::CreateDirectory($release)
+    $latest="$release\LATEST.txt"
+    $guard::Direct($latest)
+    $prior=@(Get-ChildItem -LiteralPath $release -File -Filter 'Witchfire-Village-v*.zip' -Force | ForEach-Object Name)
+    if(Test-Path -LiteralPath $latest){
+        $marker=[IO.File]::ReadAllLines($latest)
+        if($marker.Count -ne 3 -or $marker[0] -cnotmatch '^Witchfire-Village-v[0-9.]+\.zip\z' -or
+           $marker[1] -cnotmatch '^SHA256 [A-F0-9]{64}\z' -or $marker[2] -cnotmatch '^Source [0-9a-f]+\z'){
+            throw 'Unrecognized LATEST.txt'
+        }
+        $prior+=$marker[0]
+    }
+    Assert-NewPackage $version $prior
     $changes=@(& $git status --porcelain -- $inputs)
     if($LASTEXITCODE -or $changes.Count){throw 'Commit reviewed launcher files before packaging'}
 }
@@ -57,8 +77,54 @@ $guard::Direct("$root\$ue")
 if($guard::Hash("$stage\$ue") -cne '251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45'){throw 'Unexpected loader ZIP'}
 foreach($name in $inventory.Scripts+@('VILLAGE.md')){[IO.File]::Copy("$root\$name","$stage\$name")}
 if($Rehearsal){
+    $guard::Direct("$root\tests\ProgressRun.lua")
+    $path="$stage\src\NativePlay.lua"
+    $entry='    require("NativeBase").start(ue,gs,resume,dir,token,log)'
+    $text=[IO.File]::ReadAllText($path)
+    if(!$text.Contains($entry)){throw 'Missing home test entry'}
+    [IO.File]::WriteAllText($path,$text.Replace($entry,$entry+[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\ProgressRun.lua")))
+    $guard::Direct("$root\tests\WalkFight.lua")
     $guard::Direct("$root\tests\RescueRun.lua")
     [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\RescueRun.lua"))
+    $guard::Direct("$root\tests\ReturnRun.lua")
+    [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\ReturnRun.lua"))
+    $guard::Direct("$root\tests\GearRun.lua")
+    [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+[IO.File]::ReadAllText("$root\tests\GearRun.lua"))
+    $defense=[IO.File]::ReadAllText("$root\tests\WalkFight.lua")
+    foreach($fixture in 'StationDrill','LevelSurvey','StationPair','PassageDrill'){
+        $guard::Direct("$root\tests\$fixture.lua")
+    }
+    $station=[IO.File]::ReadAllText("$root\tests\StationDrill.lua")
+    $bindings=[IO.File]::ReadAllText("$root\tests\LevelSurvey.lua")
+    $stationPair=[IO.File]::ReadAllText("$root\tests\StationPair.lua")
+    $passage=[IO.File]::ReadAllText("$root\tests\PassageDrill.lua")
+    $purchases=[IO.File]::ReadAllText("$root\tests\ProgressRun.lua")
+    $block=@"
+do
+local station=(function()
+$station
+end)()
+local bindings=(function()
+$bindings
+end)().keys
+$stationPair
+end
+$passage
+$purchases
+do
+local exercise=(function()
+$defense
+end)()
+local checked
+exercise(role,dir,ue,log,function()
+    local now=os.time()
+    if not playing or checked==now then return false end
+    checked=now
+    return marked("watch")
+end)
+end
+"@
+    [IO.File]::AppendAllText("$stage\src\NativePlay.lua",[Environment]::NewLine+$block+[Environment]::NewLine)
 }
 [IO.File]::Copy("$root\launcher\Play.cmd","$stage\Play.cmd")
 $config='{"runtimeOptions":{"tfm":"net10.0","framework":{"name":"Microsoft.NETCore.App","version":"10.0.16"}}}'
@@ -82,7 +148,10 @@ function ConvertTo-OrderedData($value){
 }
 $data=ConvertTo-OrderedData $preset
 [IO.File]::WriteAllText("$stage\starter.json",($data | ConvertTo-Json -Depth 32 -Compress))
-$manifest='namespace WitchfireCoop { internal static class BuildData {'+
+[IO.File]::WriteAllText("$stage\VERSION.txt","$version")
+$manifest='[assembly:System.Reflection.AssemblyInformationalVersion("'+$version+'")]'+
+    'namespace WitchfireCoop { internal static class BuildData {'+
+    'internal const string Version="'+$version+'";'+
     'internal const string PresetHash="'+$guard::Hash("$stage\starter.json")+'";'+
     'internal const string ScriptHash="'+$guard::Revision($stage,$inventory.Scripts)+'";'+
     'internal static readonly string[] Scripts={"'+($inventory.Scripts -join '","')+'"}; }}'
@@ -96,7 +165,7 @@ foreach($file in Get-ChildItem -LiteralPath "$runtime\shared\Microsoft.NETCore.A
 }
 function Build-Console([string]$Folder,[switch]$Test){
     $files=$code
-    if($Test){$files=$code+@('tests/CompiledLauncher.cs')}
+    if($Test){$files=$code+@('tests/CompiledLauncher.cs','tests/CampaignPair.cs')}
     $trees=[Collections.Generic.List[Microsoft.CodeAnalysis.SyntaxTree]]::new()
     $parse=[Microsoft.CodeAnalysis.CSharp.CSharpParseOptions]::Default.WithPreprocessorSymbols($defines)
     foreach($name in $files){
@@ -113,7 +182,7 @@ function Build-Console([string]$Folder,[switch]$Test){
     if(!$result.Success){throw ($result.Diagnostics -join [Environment]::NewLine)}
 }
 Build-Console $stage
-$files=@('Play.cmd','Village.dll','Village.runtimeconfig.json','starter.json','VILLAGE.md',$ue)+$inventory.Scripts+$runtimeFiles
+$files=@('Play.cmd','Village.dll','Village.runtimeconfig.json','starter.json','VILLAGE.md','VERSION.txt',$ue)+$inventory.Scripts+$runtimeFiles
 $build="$check\candidate.zip"
 [IO.Compression.ZipFile]::CreateFromDirectory($stage,$build)
 $zip=[IO.Compression.ZipFile]::OpenRead($build)
@@ -141,7 +210,8 @@ if([IO.DriveInfo]::new([IO.Path]::GetPathRoot($clean)).DriveFormat -eq 'NTFS'){
     'Marked the clean extraction as downloaded for the menu test.'
 }
 $menu=@('J','BAD','J','','Q') | & "$clean\Play.cmd"
-if($LASTEXITCODE -or !($menu -match 'seven characters') -or @($menu -match 'Host a friend').Count -ne 3 -or
+if($LASTEXITCODE -or !($menu -like "*Two-player co-op*v$version") -or !($menu -match 'seven characters') -or @($menu -match 'Host a campaign').Count -ne 3 -or
+   ($menu -match 'Host Island|Host Village|IS   Island|S    Village') -or @($menu -match 'Join a friend').Count -ne 3 -or
    (Test-Path -LiteralPath "$clean\profiles") -or (Test-Path -LiteralPath "$clean\work")){
     throw "Offline launcher retry test failed. $menu"
 }
@@ -155,10 +225,12 @@ if($LASTEXITCODE){throw 'Compiled launcher tests failed'}
 "Verified $($actual.Count) packaged files. Clean extraction $check\clean"
 if($Rehearsal){[IO.File]::WriteAllText("$check\trial.txt",$guard::Hash("$clean\Village.dll"))}
 if($VerifyOnly){return}
-$destination="$root\release\Witchfire-Village-$rev.zip"
+$destination="$release\Witchfire-Village-v$version.zip"
 $guard::Direct($destination)
-[void][IO.Directory]::CreateDirectory("$root\release")
-[IO.File]::Copy($build,$destination,$false)
-if($guard::Hash($build) -cne $guard::Hash($destination)){throw 'Release copy failed'}
+$hash=$guard::Hash($build)
+[IO.File]::WriteAllLines("$check\LATEST.txt", [string[]]@([IO.Path]::GetFileName($destination),"SHA256 $hash","Source $rev"))
+[IO.File]::Move($build,$destination,$false)
+if($guard::Hash($destination) -cne $hash){throw 'Release copy failed'}
+[IO.File]::Move("$check\LATEST.txt",$latest,$true)
 $destination
-"SHA256 $($guard::Hash($destination))"
+"SHA256 $hash"
